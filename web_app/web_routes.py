@@ -236,11 +236,19 @@ def robots_txt():
     )
 
 
-def register_web_routes(app):
-    app.context_processor(inject_app_name)
+def register_request_logging(app):
+    """Register the request lifecycle hooks.
+
+    Call before extensions that reject requests in their own before_request
+    hooks (CSRF, rate limiting) so those rejections are still logged.
+    """
     app.before_request(before_request)
     app.after_request(after_request)
     app.teardown_request(teardown_request)
+
+
+def register_web_routes(app):
+    app.context_processor(inject_app_name)
     app.add_url_rule("/", view_func=home)
     app.add_url_rule("/privacy", view_func=privacy)
     app.add_url_rule("/service-worker.js", view_func=service_worker)

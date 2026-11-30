@@ -626,6 +626,9 @@ class ConfigManager:
         self.server_host = "0.0.0.0"
         self.server_default_port = 80
         self.session_lifetime = timedelta(days=14)
+        # CSRF tokens stay valid for the whole session; a time limit broke
+        # long-lived pages (e.g. Tubio playback) without meaningful security gain.
+        self.csrf_time_limit_s = None
         self.session_cookie_name = "session"
         self.debug_session_cookie_name = "session_debug"
         self.site_url = getenv("SITE_URL") or "https://nabicat.site"

@@ -99,7 +99,7 @@ def create_app(config=None) -> Flask:
     """Build an application with independent Flask configuration and routes."""
     from web_app.auth import init_auth
     from web_app.blueprint_registration import register_all_blueprints
-    from web_app.web_routes import register_web_routes
+    from web_app.web_routes import register_request_logging, register_web_routes
 
     application = Flask(__name__)
     application.request_class = NabicatRequest
@@ -111,6 +111,7 @@ def create_app(config=None) -> Flask:
         BUILD_VERSION=BUILD_VERSION,
         BUILD_VERSION_IS_TAG=BUILD_VERSION_IS_TAG,
         PERMANENT_SESSION_LIFETIME=cfg.session_lifetime,
+        WTF_CSRF_TIME_LIMIT=cfg.csrf_time_limit_s,
         SESSION_COOKIE_NAME=cfg.flask_session_cookie_name,
         SESSION_COOKIE_SECURE=True,
         SESSION_COOKIE_HTTPONLY=True,
@@ -120,6 +121,7 @@ def create_app(config=None) -> Flask:
         application.config.from_mapping(config)
     application.url_defaults(_add_static_version)
     bootstrap.init_app(application)
+    register_request_logging(application)
     csrf.init_app(application)
     init_auth(application)
     register_all_blueprints(application)

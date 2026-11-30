@@ -89,6 +89,22 @@ def test_request_lifecycle_uses_one_correlation_id(client, caplog):
     assert completed[0]["user"] is None
 
 
+def test_csrf_rejection_keeps_request_lifecycle_logs(app, caplog):
+    # CSRF runs in its own before_request hook; rejections must still be logged.
+    app.config["WTF_CSRF_ENABLED"] = True
+
+    with caplog.at_level(logging.INFO):
+        response = app.test_client().post("/account/login", data={})
+
+    assert response.status_code == 400
+    completed = _event_records(caplog, "request.completed")
+    assert len(_event_records(caplog, "request.started")) == 1
+    assert len(completed) == 1
+    assert completed[0]["status"] == 400
+    assert completed[0]["app"] == "account"
+    assert completed[0]["route"] == "/account/login"
+
+
 @pytest.mark.parametrize(
     "path",
     (
