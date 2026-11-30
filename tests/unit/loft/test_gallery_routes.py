@@ -41,7 +41,6 @@ class TestGalleryEditRoute:
             data={
                 "project_new": "Album",
                 "title": "Too large",
-                "template": "gallery",
                 "files": (BytesIO(b"image bytes"), "photo.jpg"),
             },
             headers={"X-Requested-With": "XMLHttpRequest"},
@@ -84,7 +83,6 @@ class TestGalleryEditRoute:
             data={
                 "project_new": "Album",
                 "title": "Unknown length",
-                "template": "gallery",
                 "files": (BytesIO(b"image bytes"), "photo.jpg"),
             },
             headers={"X-Requested-With": "XMLHttpRequest"},
@@ -125,7 +123,6 @@ class TestGalleryEditRoute:
             data={
                 "project_new": "Album",
                 "title": "Trip",
-                "template": "gallery",
                 "description": "desc",
                 "files": (BytesIO(_png_file_storage("photo.png").read()), "photo.png"),
             },
@@ -138,7 +135,7 @@ class TestGalleryEditRoute:
         post_dir = projects_dir / "album" / "trip"
         assert not (post_dir / "photo.png").exists()
         assert (post_dir / "photo.webp").exists()
-        assert not (post_dir / "thumbs").exists()
+        assert (post_dir / "thumbs" / "photo.webp.webp").exists()
 
     def test_update_post_uploads_selected_images(self, client, projects_dir, monkeypatch):
         di = DataInterface()
@@ -174,7 +171,7 @@ class TestGalleryEditRoute:
         assert not (post_dir / "photo.png").exists()
         assert (post_dir / "photo.webp").exists()
         assert _post_meta(projects_dir, proj, post)["template-data"]["items"] == [
-            {"type": "image", "filename": "photo.webp"}
+            {"type": "image", "filename": "photo.webp", "thumb": "thumbs/photo.webp.webp"}
         ]
 
     def test_edit_gallery_exposes_audio_controls_and_saves_media_order(
@@ -371,3 +368,29 @@ class TestRawPostRoutes:
         assert b"does not appear in the Loft sidebar" in response.data
 
 
+
+
+class TestLoftBrowsing:
+    def test_landing_cards_sidebar_titles_and_post_navigation(self, client, projects_dir):
+        di = DataInterface()
+        alice = User("alice", "x", "fa", is_admin=False)
+        proj, older = di.create_gallery_post(alice, "Cats", "Sunny Nap", "")
+        di.add_gallery_images(alice, proj, older, [_png_file_storage("nap.png")])
+        _, newer = di.create_gallery_post(alice, "Cats", "Zoomies", "")
+        _make_post(projects_dir, "experiments", "raw-demo", date="2020-01-01")
+        with di.edit_meta() as store:
+            store.projects[proj].posts[older].date = "2026-01-01T00:00:00"
+            store.projects[proj].posts[newer].date = "2026-02-01T00:00:00"
+
+        landing = client.get("/loft/").get_data(as_text=True)
+        # Newest first, with titles (not slugs), item counts and lazily-loaded covers.
+        assert landing.index("Zoomies") < landing.index("Sunny Nap") < landing.index("raw-demo")
+        assert f'data-gallery-src="/loft/{proj}/{older}/thumbs/nap.webp.webp"' in landing
+        assert 'class="loft-card loft-card-raw"' in landing
+        assert 'class="post-title">Sunny Nap</span>' in landing
+
+        older_page = client.get(f"/loft/{proj}/{older}/").get_data(as_text=True)
+        assert f'href="/loft/{proj}/{newer}/"' in older_page
+        assert "Newer" in older_page and "Older" not in older_page
+
+        assert client.get(f"/loft/{proj}/").headers["Location"].endswith(f"/loft/{proj}/{newer}/")

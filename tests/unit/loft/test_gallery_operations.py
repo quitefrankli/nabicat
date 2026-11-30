@@ -10,6 +10,7 @@ from web_app.users import User
 from werkzeug.datastructures import FileStorage
 import json
 import pytest
+from PIL import Image
 import subprocess
 
 from .helpers import _av_mov_file_storage, _mov_file_storage, _mp4_file_storage, _png_file_storage, _portrait_mov_file_storage, _post_meta
@@ -30,22 +31,6 @@ class TestGalleryUploadAndDelete:
         )[0]
         assert "margin: 0;" in gallery_video_rule
 
-    def test_expanded_gallery_video_keeps_controls_inside_viewport(self):
-        css = (
-            Path(__file__).parents[3]
-            / "web_app"
-            / "loft"
-            / "static"
-            / "loft.css"
-        ).read_text()
-
-        expanded_rule = css.split(".loft-gallery-video.is-expanded {", 1)[1].split(
-            "}", 1
-        )[0]
-        assert "box-sizing: border-box;" in expanded_rule
-        assert ".loft-gallery-video.is-expanded .loft-video-sound {" in css
-        assert "env(safe-area-inset-bottom)" in css
-
     def test_add_then_delete_image_generates_thumb_and_updates_state(self, projects_dir):
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
@@ -53,29 +38,35 @@ class TestGalleryUploadAndDelete:
         proj, post = di.create_gallery_post(alice, "Album", "Trip", "desc")
         post_dir = projects_dir / proj / post
 
-        n = di.add_gallery_images(alice, proj, post, [_png_file_storage("photo.png")])
+        n = di.add_gallery_images(
+            alice, proj, post, [_png_file_storage("photo.png", size=(2000, 1000))]
+        )
         assert n == 1
         assert not (post_dir / "photo.png").exists()
-        assert (post_dir / "photo.webp").exists()
-        assert not (post_dir / "thumbs").exists()
+        with Image.open(post_dir / "photo.webp") as display:
+            assert display.size == (1400, 700)
+        with Image.open(post_dir / "thumbs" / "photo.webp.webp") as thumb:
+            assert thumb.format == "WEBP"
+            assert thumb.size == (640, 320)
 
         assert not (post_dir / "gallery.json").exists()
         assert not (post_dir / "index.html").exists()
         gallery = _post_meta(projects_dir, proj, post)
         assert "images" not in gallery
         assert gallery["template-data"]["items"] == [
-            {"type": "image", "filename": "photo.webp"}
+            {"type": "image", "filename": "photo.webp", "thumb": "thumbs/photo.webp.webp"}
         ]
 
         rendered = di.get_post_content(proj, post)
         assert 'data-full="photo.webp"' in rendered
-        assert 'data-gallery-src="photo.webp"' in rendered
+        assert 'data-gallery-src="thumbs/photo.webp.webp"' in rendered
         assert 'src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="' in rendered
         assert "alice" in rendered
 
         di.delete_gallery_image(proj, post, "photo.webp")
         assert not (post_dir / "photo.png").exists()
         assert not (post_dir / "photo.webp").exists()
+        assert not (post_dir / "thumbs" / "photo.webp.webp").exists()
         assert _post_meta(projects_dir, proj, post)["template-data"]["items"] == []
 
     @pytest.mark.ffmpeg
@@ -90,17 +81,19 @@ class TestGalleryUploadAndDelete:
         assert n == 1
         assert (post_dir / "clip.mp4").exists()
         assert not (post_dir / ".upload-clip.mp4").exists()
-        assert not (post_dir / "thumbs").exists()
+        with Image.open(post_dir / "thumbs" / "clip.mp4.webp") as poster:
+            assert poster.format == "WEBP"
 
         gallery = _post_meta(projects_dir, proj, post)
         assert "images" not in gallery
         assert gallery["template-data"]["items"] == [
-            {"type": "video", "filename": "clip.mp4", "has_audio": False}
+            {"type": "video", "filename": "clip.mp4", "has_audio": False,
+             "thumb": "thumbs/clip.mp4.webp"}
         ]
 
         rendered = di.get_post_content(proj, post)
         assert (
-            '<video data-loft-video data-video-expand '
+            '<video data-loft-video poster="thumbs/clip.mp4.webp" '
             'autoplay loop muted playsinline preload="metadata">'
         ) in rendered
         assert "controls" not in rendered
@@ -109,6 +102,7 @@ class TestGalleryUploadAndDelete:
 
         di.delete_gallery_media(proj, post, "clip.mp4")
         assert not (post_dir / "clip.mp4").exists()
+        assert not (post_dir / "thumbs" / "clip.mp4.webp").exists()
         assert _post_meta(projects_dir, proj, post)["template-data"]["items"] == []
 
     @pytest.mark.ffmpeg
@@ -122,11 +116,11 @@ class TestGalleryUploadAndDelete:
         assert n == 1
         assert (post_dir / "iphone.mp4").exists()
         assert not (post_dir / "iphone.MOV").exists()
-        assert not (post_dir / "thumbs").exists()
 
         gallery = _post_meta(projects_dir, proj, post)
         assert gallery["template-data"]["items"] == [
-            {"type": "video", "filename": "iphone.mp4", "has_audio": False}
+            {"type": "video", "filename": "iphone.mp4", "has_audio": False,
+             "thumb": "thumbs/iphone.mp4.webp"}
         ]
 
     @pytest.mark.ffmpeg
@@ -154,7 +148,8 @@ class TestGalleryUploadAndDelete:
         assert [stream["codec_type"] for stream in streams] == ["video", "audio"]
         assert streams[1]["codec_name"] == "aac"
         assert _post_meta(projects_dir, proj, post)["template-data"]["items"] == [
-            {"type": "video", "filename": "sound.mp4", "has_audio": True}
+            {"type": "video", "filename": "sound.mp4", "has_audio": True,
+             "thumb": "thumbs/sound.mp4.webp"}
         ]
         rendered = di.get_post_content(proj, post)
         assert 'class="loft-video-sound"' in rendered
@@ -387,6 +382,6 @@ class TestGalleryUploadAndDelete:
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
         with pytest.raises(APIError, match="too long"):
-            di.create_markdown_post(alice, "blog", "x" * 5000, "body")
+            di.create_gallery_post(alice, "blog", "x" * 5000, "")
 
 

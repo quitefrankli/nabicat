@@ -12,7 +12,6 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-from markdown_it import MarkdownIt
 from pydantic import BaseModel, ConfigDict, Field
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
@@ -36,7 +35,6 @@ _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 class PostType(str, Enum):
     RAW = "raw"
-    MARKDOWN = "markdown"
     GALLERY = "gallery"
 
 
@@ -46,15 +44,31 @@ class PostVisibility(str, Enum):
     RESTRICTED = "restricted"
 
 
+class PostSummary(BaseModel):
+    """What listings (sidebar, landing cards, sitemap) need to know about a post."""
+
+    project: str
+    slug: str
+    title: str
+    type: PostType
+    date: str = ""
+    owner: str = ""
+    cover: str | None = None
+    item_count: int = 0
+
+
 class Project(BaseModel):
     name: str
-    posts: list[str]
+    posts: list[PostSummary]
 
 
 class GalleryItem(BaseModel):
     type: str = "image"
     filename: str
     has_audio: bool | None = None
+    # Post-relative path of the small preview WebP; None for items uploaded
+    # before thumbnails existed, which fall back to the full media file.
+    thumb: str | None = None
 
 
 class GalleryTemplateData(BaseModel):
@@ -95,6 +109,7 @@ class PreparedGalleryUpload(BaseModel):
     media_type: str
     stem: str
     staged_path: Path
+    staged_thumb_path: Path
     has_audio: bool | None = None
 
 
@@ -134,10 +149,6 @@ def make_raw_post(
     )
 
 
-def make_markdown_post(title: str, date: str, owner: str) -> PostMeta:
-    return PostMeta(type=PostType.MARKDOWN, title=title, date=date, owner=owner)
-
-
 def make_gallery_post(title: str, date: str, owner: str, description: str = "") -> PostMeta:
     return PostMeta(
         type=PostType.GALLERY,
@@ -160,13 +171,8 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         self._content_dir = ConfigManager().save_data_path / "loft"
         self.projects_dir = self._content_dir / "projects"
         self.projects_dir.mkdir(parents=True, exist_ok=True)
-        self._md = MarkdownIt("commonmark", {"html": False, "linkify": True, "breaks": True})
 
     # ---------- listing / reading ----------
-
-    def _post_sort_key(self, post_dir: Path) -> tuple:
-        meta = self.get_post_meta(post_dir.parent.name, post_dir.name)
-        return (meta.date, post_dir.name)
 
     @staticmethod
     def _can_see_nonpublic_posts(user: Optional[User]) -> bool:
@@ -174,8 +180,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
             return False
         return bool(user.has_elevated_access())
 
-    def _post_visible_in_listing(self, project: str, post: str, user: Optional[User]) -> bool:
-        meta = self.get_post_meta(project, post)
+    def _post_visible_in_listing(self, meta: PostMeta, user: Optional[User]) -> bool:
         if meta.visibility == PostVisibility.PUBLIC:
             return True
         if meta.visibility == PostVisibility.UNLISTED:
@@ -190,16 +195,39 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         meta = self.get_post_meta(project, post)
         return meta.visibility != PostVisibility.RESTRICTED or self._can_see_nonpublic_posts(user)
 
+    @staticmethod
+    def _post_summary(project: str, slug: str, meta: PostMeta) -> PostSummary:
+        items = meta.template_data.items if meta.template_data else []
+        return PostSummary(
+            project=project,
+            slug=slug,
+            title=meta.title or slug,
+            type=meta.type,
+            date=meta.date,
+            owner=meta.owner,
+            cover=next(
+                (i.thumb for i in items if i.thumb),
+                next((i.filename for i in items if i.type == "image" and i.filename), None),
+            ),
+            item_count=len(items),
+        )
+
     def get_posts_by_project(self, user: Optional[User] = None) -> list[Project]:
+        store = self._read_meta_store()
         projects: list[Project] = []
         for project_dir in sorted(self.projects_dir.iterdir(), key=lambda p: p.name):
             if not project_dir.is_dir():
                 continue
-            post_dirs = [d for d in project_dir.iterdir() if d.is_dir()]
-            posts = [
-                d.name for d in sorted(post_dirs, key=self._post_sort_key, reverse=True)
-                if self._post_visible_in_listing(project_dir.name, d.name, user)
-            ]
+            project_store = store.projects.get(project_dir.name, ProjectStore())
+            posts = []
+            for post_dir in project_dir.iterdir():
+                if not post_dir.is_dir():
+                    continue
+                # Post dirs without a meta record are listed as raw posts.
+                meta = project_store.posts.get(post_dir.name) or PostMeta(type=PostType.RAW)
+                if self._post_visible_in_listing(meta, user):
+                    posts.append(self._post_summary(project_dir.name, post_dir.name, meta))
+            posts.sort(key=lambda p: (p.date, p.slug), reverse=True)
             if posts:
                 projects.append(Project(name=project_dir.name, posts=posts))
         return projects
@@ -207,11 +235,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
     def get_post_content(self, project: str, post: str) -> str:
         post_dir = self._post_dir(project, post)
         meta = self.get_post_meta(project, post)
-        if meta.type == PostType.MARKDOWN:
-            src = post_dir / "source.md"
-            if src.exists():
-                return self._render_markdown_index(meta, src.read_text(encoding="utf-8"))
-        elif meta.type == PostType.GALLERY:
+        if meta.type == PostType.GALLERY:
             return self._render_gallery_index(meta, self.get_gallery(project, post))
         content_file = post_dir / "index.html"
         if not content_file.exists():
@@ -360,50 +384,6 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 reason="storage_quota_exceeded",
             )
 
-    # ---------- markdown ----------
-
-    def create_markdown_post(self, user: User, project_input: str, title: str, source_md: str) -> tuple[str, str]:
-        cfg = ConfigManager()
-        self._validate_text(project_input, "Topic name", cfg.loft.project_slug_max_chars)
-        title = self._validate_text(title, "Title", cfg.loft.title_max_chars)
-        source_md = self._validate_text(source_md, "Markdown", cfg.loft.markdown_max_chars)
-        project_slug = slugify(project_input)
-        if not title.strip():
-            raise APIError("Title is required", reason="title_required")
-        post_slug = self.reserve_post_slug(project_slug, title)
-        post_dir = self.projects_dir / project_slug / post_slug
-
-        body_bytes = len(source_md.encode("utf-8"))
-        self.check_quota(user, body_bytes)
-
-        post_dir.mkdir(parents=True, exist_ok=True)
-        meta = make_markdown_post(
-            title.strip(),
-            datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
-            user.id,
-        )
-        self.write_post_meta(project_slug, post_slug, meta)
-        self.atomic_write(post_dir / "source.md", data=source_md, encoding="utf-8")
-        return project_slug, post_slug
-
-    def update_markdown_post(self, project: str, post: str, title: str, source_md: str) -> None:
-        cfg = ConfigManager()
-        title = self._validate_text(title, "Title", cfg.loft.title_max_chars)
-        source_md = self._validate_text(source_md, "Markdown", cfg.loft.markdown_max_chars)
-        post_dir = self._post_dir(project, post)
-        with self.edit_meta() as store:
-            meta = self._post_in_store(store, project, post)
-            if meta is None or meta.type != PostType.MARKDOWN:
-                raise APIError("Post is not a markdown post", reason="post_is_not_a_markdown_post")
-            if not title.strip():
-                raise APIError("Title is required", reason="title_required")
-            meta.title = title.strip()
-            self.atomic_write(post_dir / "source.md", data=source_md, encoding="utf-8")
-
-    def get_markdown_source(self, project: str, post: str) -> str:
-        src = self._post_dir(project, post) / "source.md"
-        return src.read_text(encoding="utf-8") if src.exists() else ""
-
     # ---------- gallery ----------
 
     def create_gallery_post(self, user: User, project_input: str, title: str, description: str) -> tuple[str, str]:
@@ -515,7 +495,8 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 return 0
 
             total_final_bytes = sum(
-                item.staged_path.stat().st_size for item in prepared
+                item.staged_path.stat().st_size + item.staged_thumb_path.stat().st_size
+                for item in prepared
             )
             storage_owner_id = meta.owner or user.id
             quota_user = self._quota_user_for_storage_owner(
@@ -687,14 +668,24 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 image_data = self._normalize_gallery_image(
                     source.source_path,
                     source.display_name,
+                    max_px=cfg.gallery_display_max_px,
+                    quality=cfg.gallery_display_quality,
                 )
                 output_path = staging_dir / f"normalized-{index}.webp"
                 self.atomic_write(output_path, data=image_data)
+                thumb_path = staging_dir / f"thumb-{index}.webp"
+                self.atomic_write(
+                    thumb_path,
+                    data=self._make_gallery_thumbnail(
+                        "image", output_path, staging_dir, source.display_name, None,
+                    ),
+                )
                 prepared.append(
                     PreparedGalleryUpload(
                         media_type="image",
                         stem=source.stem,
                         staged_path=output_path,
+                        staged_thumb_path=thumb_path,
                     )
                 )
                 continue
@@ -727,11 +718,19 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                     f"Normalized video {source.display_name} is incomplete",
                     reason="normalized_video_is_incomplete",
                 )
+            thumb_path = staging_dir / f"thumb-{index}.webp"
+            self.atomic_write(
+                thumb_path,
+                data=self._make_gallery_thumbnail(
+                    "video", output_path, staging_dir, source.display_name, output_info.duration,
+                ),
+            )
             prepared.append(
                 PreparedGalleryUpload(
                     media_type="video",
                     stem=source.stem,
                     staged_path=output_path,
+                    staged_thumb_path=thumb_path,
                     has_audio=output_info.audio_index is not None,
                 )
             )
@@ -826,9 +825,16 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 )
 
                 for item, filename, destination in destinations:
-                    os.replace(item.staged_path, destination)
-                    moved_paths.append(destination)
-                    destination.chmod(ConfigManager().app_data_file_mode)
+                    thumb = self.gallery_thumb_relpath(filename)
+                    thumb_destination = post_dir / thumb
+                    self.ensure_private_directory(thumb_destination.parent)
+                    for staged, final in (
+                        (item.staged_path, destination),
+                        (item.staged_thumb_path, thumb_destination),
+                    ):
+                        os.replace(staged, final)
+                        moved_paths.append(final)
+                        final.chmod(ConfigManager().app_data_file_mode)
                     added.append(
                         GalleryItem(
                             type=item.media_type,
@@ -838,6 +844,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                                 if item.media_type == "video"
                                 else None
                             ),
+                            thumb=thumb,
                         )
                     )
 
@@ -934,6 +941,9 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                                 ):
                                     continue
                                 self.atomic_delete(post_dir / filename)
+                                self.atomic_delete(
+                                    post_dir / self.gallery_thumb_relpath(filename)
+                                )
                             self.atomic_delete(journal_path)
                         except (OSError, ValueError, TypeError) as error:
                             log_event(
@@ -952,9 +962,12 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
             if meta is None or meta.type != PostType.GALLERY:
                 raise APIError("Post is not a gallery post", reason="post_is_not_a_gallery_post")
             td = meta.template_data or GalleryTemplateData()
-            if not any(item.filename == filename for item in td.items):
+            item = next((item for item in td.items if item.filename == filename), None)
+            if item is None:
                 raise APIError("Media not found in gallery", reason="media_not_found_in_gallery")
             self.atomic_delete(post_dir / filename)
+            if item.thumb:
+                self.atomic_delete(post_dir / item.thumb)
             td.items = [item for item in td.items if item.filename != filename]
             meta.template_data = td
 
@@ -964,9 +977,12 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         self,
         source: Path,
         display_name: str,
+        *,
+        max_px: int,
+        quality: int,
     ) -> bytes:
         try:
-            return normalize_image_to_webp(source)
+            return normalize_image_to_webp(source, max_px=max_px, quality=quality)
         except APIError as error:
             log_event(
                 "loft", "loft.image_normalization_failed",
@@ -984,10 +1000,32 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 reason="could_not_process_as_an_image",
             ) from error
 
-    def _make_thumbnail(self, src: Path, dst: Path) -> None:
-        image_data = self._normalize_gallery_image(src, src.name)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        self.atomic_write(dst, data=image_data)
+    @staticmethod
+    def gallery_thumb_relpath(filename: str) -> str:
+        """Post-relative thumbnail path; keyed by the full filename so an image
+        and a video sharing a stem never collide."""
+        return f"{ConfigManager().loft.gallery_thumb_dirname}/{filename}.webp"
+
+    def _make_gallery_thumbnail(
+        self,
+        media_type: str,
+        media_path: Path,
+        work_dir: Path,
+        display_name: str,
+        video_duration: float | None,
+    ) -> bytes:
+        """Return thumbnail WebP bytes for a normalized gallery image or video."""
+        cfg = ConfigManager().loft
+        source = media_path
+        if media_type == "video":
+            source = work_dir / f"{media_path.stem}-poster.png"
+            self._extract_poster_frame(media_path, source, display_name, video_duration)
+        return self._normalize_gallery_image(
+            source,
+            display_name,
+            max_px=cfg.gallery_thumb_max_px,
+            quality=cfg.gallery_thumb_quality,
+        )
 
     # ---------- delete post ----------
 
@@ -1008,19 +1046,6 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
 
     # ---------- rendering ----------
 
-    def _render_markdown_index(self, meta: PostMeta, source_md: str) -> str:
-        title = html.escape(meta.title)
-        body = self._md.render(source_md or "")
-        return (
-            f'<article class="loft-post loft-md">'
-            f'<header class="loft-post-header">'
-            f'<h1>{title}</h1>'
-            f'{self._render_byline(meta)}'
-            f'</header>'
-            f'<div class="loft-md-body">{body}</div>'
-            f'</article>'
-        )
-
     def _render_gallery_index(self, meta: PostMeta, gallery: Gallery) -> str:
         cfg = ConfigManager()
         title = html.escape(gallery.title or meta.title)
@@ -1030,6 +1055,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
             if not item.filename:
                 continue
             name = html.escape(item.filename)
+            thumb = html.escape(item.thumb) if item.thumb else None
             if item.type == "video":
                 sound_control = ""
                 if item.has_audio:
@@ -1039,9 +1065,10 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                         f'<i class="bi bi-volume-mute-fill" aria-hidden="true"></i>'
                         f'</button>'
                     )
+                poster = f'poster="{thumb}" ' if thumb else ""
                 media_html.append(
                     f'<figure class="loft-gallery-photo loft-gallery-video">'
-                    f'<video data-loft-video data-video-expand '
+                    f'<video data-loft-video {poster}'
                     f'autoplay loop muted playsinline preload="metadata">'
                     f'<source src="{name}" type="video/mp4">'
                     f'</video>'
@@ -1054,7 +1081,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                     f'<button type="button" class="loft-gallery-photo-btn" data-full="{name}">'
                     f'<img loading="lazy" decoding="async" '
                     f'src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" '
-                    f'data-gallery-src="{name}" alt="">'
+                    f'data-gallery-src="{thumb or name}" alt="">'
                     f'</button>'
                     f'</figure>'
                 )
@@ -1063,7 +1090,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         )
         desc_block = f'<p class="loft-gallery-desc">{description}</p>' if description else ""
         return (
-            f'<article class="loft-post loft-gallery" '
+            f'<article class="loft-post loft-gallery" data-gallery-loader '
             f'data-gallery-stagger-ms="{cfg.loft.gallery_image_stagger_ms}" '
             f'data-gallery-max-retries="{cfg.loft.gallery_image_max_retries}" '
             f'data-gallery-retry-delay-ms="{cfg.loft.gallery_image_retry_delay_ms}">'

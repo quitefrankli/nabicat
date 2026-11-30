@@ -42,7 +42,8 @@
                     {% set filename = item.filename %}
                     <div class="loft-edit-tile" data-media-item="{{ filename }}">
                         {% if item.type == 'video' %}
-                        <video data-loft-video autoplay loop muted playsinline preload="metadata">
+                        <video data-loft-video autoplay loop muted playsinline preload="metadata"
+                               {% if item.thumb %}poster="{{ url_for('.post_asset', project=project_name, post=post_name, filename=item.thumb) }}"{% endif %}>
                             <source src="{{ url_for('.post_asset', project=project_name, post=post_name, filename=filename) }}" type="video/mp4">
                         </video>
                         {% if item.has_audio %}
@@ -54,7 +55,7 @@
                         <span class="loft-media-badge"><i class="bi bi-play-fill"></i> Video</span>
                         {% else %}
                         <img loading="lazy"
-                             src="{{ url_for('.post_asset', project=project_name, post=post_name, filename=filename) }}"
+                             src="{{ url_for('.post_asset', project=project_name, post=post_name, filename=item.thumb or filename) }}"
                              alt="{{ filename }}">
                         {% endif %}
                         <form method="post"

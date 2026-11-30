@@ -25,15 +25,10 @@ def projects_dir(tmp_path, monkeypatch):
     )
 
     def patched_init(self):
-        from markdown_it import MarkdownIt
         BaseDataInterface.__init__(self)
         self.data_root = tmp_path
         self.projects_dir = projects
         self._content_dir = projects.parent
-        self._md = MarkdownIt(
-            "commonmark",
-            {"html": False, "linkify": True, "breaks": True},
-        )
 
     monkeypatch.setattr(DataInterface, "__init__", patched_init)
     return projects

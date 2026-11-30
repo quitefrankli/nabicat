@@ -1,6 +1,6 @@
 # Loft
 
-Filesystem-backed publishing for raw, Markdown, and gallery posts under `/loft`.
+Filesystem-backed publishing for gallery and raw HTML posts under `/loft`.
 
 ## Storage
 
@@ -8,21 +8,23 @@ Posts live at:
 
 `~/.nabicat/data/loft/projects/<project>/<post>/`
 
-Every post has `meta.json` with:
+Every post has an entry in the shared `loft/meta.json` with:
 
-- `template`: `markdown`, `gallery`, or `raw`
+- `type`: `gallery` or `raw`
 - `owner`: username
 - `title`
 - `date`
 
-Templated posts keep their source of truth beside rendered `index.html`:
+- Raw posts: an uploaded `index.html` (plus assets) in the post directory.
+- Gallery posts: description and ordered media `items` in the post's
+  `template-data` entry in `meta.json`; display-size WebP images and MP4 videos
+  in the post directory.
+- Gallery thumbnails: `thumbs/<filename>.webp`, recorded as the item's `thumb`.
+  Images are downscaled; videos get a poster frame. Landing covers, gallery
+  tiles and edit tiles use the thumbnail, the viewer uses the full file. Items
+  without `thumb` (uploaded before thumbnails existed) fall back to the full file.
 
-- Markdown: `source.md`
-- Gallery: `gallery.json` containing `title`, `description`, and `images`
-- Gallery originals: post directory
-- Gallery WebP thumbnails: `thumbs/<filename>.webp`
-
-`DataInterface.get_post_content` re-renders templated posts on every view. Renderer and style changes therefore propagate to existing posts without resaving them.
+`DataInterface.get_post_content` renders gallery posts on every view. Renderer and style changes therefore propagate to existing posts without resaving them.
 
 Pydantic field aliases preserve the on-disk format; for example, `PostMeta.template_data` serializes as `template-data`.
 
@@ -31,7 +33,7 @@ Pydantic field aliases preserve the on-disk format; for example, `PostMeta.templ
 - A post owner or an admin may edit and delete it.
 - Legacy posts without an `owner` are admin-only.
 - Per-user quotas are configured by `loft_non_admin_quota_bytes` and `loft_admin_quota_bytes`.
-- Gallery thumbnail size is configured by `loft_gallery_thumb_max_px`.
+- Display images and thumbnails are sized by `gallery_display_max_px` and `gallery_thumb_max_px`; thumbnails count towards the quota.
 
 ## Concurrent metadata writes
 
@@ -53,3 +55,16 @@ Do not render every real image URL directly into gallery HTML. Follow the establ
 - Serialize requests with a small stagger.
 - Retry failed loads with a cache-busting query parameter.
 - Define stagger and retry constants on `ConfigManager`.
+
+## UI
+
+Loft uses a "scrapbook" look on top of the Honeydew tokens: dotted paper
+background (`.loft-page`), a lined index-card sidebar, and polaroid cards and
+gallery tiles with slight tilts and masking tape.
+
+- The landing page lists every visible post newest-first as cards, built from
+  `PostSummary` (title, type, cover image, item count) via `get_posts_by_project`.
+- Gallery media opens in the shared viewer in `loft.js` (previous/next, arrow
+  keys, swipe, counter; the browser back button closes it).
+- Cover images on the landing page use the same lazy loader as gallery feeds:
+  the container carries `data-gallery-loader` and the stagger/retry data attributes.

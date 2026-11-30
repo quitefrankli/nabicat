@@ -210,7 +210,7 @@ def sitemap():
     ]
     for project in LoftDataInterface().get_posts_by_project():
         for post in project.posts:
-            urls.append(url_for('loft.view_post', project=project.name, post=post))
+            urls.append(url_for('loft.view_post', project=project.name, post=post.slug))
 
     locs = "\n".join(
         f"  <url><loc>{xml_escape(base_url + path)}</loc></url>"

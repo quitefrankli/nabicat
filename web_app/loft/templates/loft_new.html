@@ -8,7 +8,7 @@
         </div>
         <div class="col-12 col-md-9 col-lg-10">
             <div class="loft-form-card">
-                <h1 class="loft-form-title">New post</h1>
+                <h1 class="loft-form-title">New gallery</h1>
 
                 <p class="loft-form-note">
                     <i class="bi bi-info-circle"></i>
@@ -41,36 +41,11 @@
                     </div>
 
                     <div class="loft-field">
-                        <label class="loft-label">Template</label>
-                        <div class="loft-radio-row">
-                            <label class="loft-radio">
-                                <input type="radio" name="template" value="markdown" checked>
-                                <span>
-                                    <strong>Markdown</strong>
-                                    <a href="https://www.markdownguide.org/basic-syntax/" target="_blank" rel="noopener"
-                                       class="loft-radio-link">syntax reference</a>
-                                </span>
-                            </label>
-                            <label class="loft-radio">
-                                <input type="radio" name="template" value="gallery">
-                                <span><strong>Gallery</strong></span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <div class="loft-field" data-template-field="markdown">
-                        <label class="loft-label">Markdown</label>
-                        <textarea name="source_md" class="loft-input loft-md-editor"
-                                  rows="18" spellcheck="false"
-                                  placeholder="# Hello&#10;&#10;Write your post here..."></textarea>
-                    </div>
-
-                    <div class="loft-field" data-template-field="gallery" hidden>
                         <label class="loft-label">Description (optional)</label>
                         <textarea name="description" class="loft-input" rows="3"></textarea>
                     </div>
 
-                    <div class="loft-field" data-template-field="gallery" hidden>
+                    <div class="loft-field">
                         <label class="loft-label">Media</label>
                         <input type="file" name="files" multiple accept="image/*,video/*" class="loft-input">
                         <div class="loft-field-hint">

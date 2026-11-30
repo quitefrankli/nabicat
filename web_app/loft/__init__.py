@@ -19,7 +19,7 @@ from web_app.extensions import csrf
 from web_app.config import ConfigManager
 from web_app.errors import APIError, AuthenticationError
 from web_app.file_transfer import parse_upload_request
-from web_app.loft.data_interface import DataInterface, PostVisibility
+from web_app.loft.data_interface import DataInterface, PostType, PostVisibility
 from web_app.auth import cur_user, limiter
 from web_app.blueprint_registration import register_app_name
 from web_app.logging_utils import log_event
@@ -172,7 +172,14 @@ def owner_or_admin(func):
 @loft_api.route('/')
 def index():
     posts_by_project = DataInterface().get_posts_by_project(flask_login.current_user)
-    return render_template("loft_index.html", posts_by_project=posts_by_project)
+    recent_posts = sorted(
+        (post for project in posts_by_project for post in project.posts),
+        key=lambda post: post.date,
+        reverse=True,
+    )
+    return render_template(
+        "loft_index.html", posts_by_project=posts_by_project, recent_posts=recent_posts,
+    )
 
 
 @loft_api.route('/new', methods=['GET', 'POST'])
@@ -200,41 +207,34 @@ def new_post():
 
         g.loft_operation_stage = "validate_form"
         project_input = (request.form.get('project_existing') or request.form.get('project_new') or '').strip()
-        template = (request.form.get('template') or '').strip()
         title = (request.form.get('title') or '').strip()
 
         if not project_input:
             return fail("Topic is required", "topic_required")
-        if template not in ('markdown', 'gallery'):
-            return fail("Pick a template", "invalid_template")
         if not title:
             return fail("Title is required", "title_required")
 
         user = cur_user()
         g.loft_operation_stage = "create_post"
         try:
-            if template == 'markdown':
-                source_md = request.form.get('source_md') or ''
-                project_slug, post_slug = di.create_markdown_post(user, project_input, title, source_md)
-            else:
-                description = (request.form.get('description') or '').strip()
-                project_slug, post_slug = di.create_gallery_post(user, project_input, title, description)
-                files = [f for f in request.files.getlist('files') if f and f.filename]
-                g.loft_file_count = len(files)
-                if files:
-                    try:
-                        g.loft_operation_stage = "add_media"
-                        di.add_gallery_images(user, project_slug, post_slug, files)
-                    except (APIError, OSError) as error:
-                        # Roll back the empty post so create-with-images is atomic.
-                        g.loft_operation_stage = "rollback_post"
-                        di.delete_post(project_slug, post_slug)
-                        g.loft_operation_stage = "add_media"
-                        if isinstance(error, APIError):
-                            raise
-                        raise APIError(
-                            "Could not store gallery upload", reason="gallery_storage_failed"
-                        ) from error
+            description = (request.form.get('description') or '').strip()
+            project_slug, post_slug = di.create_gallery_post(user, project_input, title, description)
+            files = [f for f in request.files.getlist('files') if f and f.filename]
+            g.loft_file_count = len(files)
+            if files:
+                try:
+                    g.loft_operation_stage = "add_media"
+                    di.add_gallery_images(user, project_slug, post_slug, files)
+                except (APIError, OSError) as error:
+                    # Roll back the empty post so create-with-images is atomic.
+                    g.loft_operation_stage = "rollback_post"
+                    di.delete_post(project_slug, post_slug)
+                    g.loft_operation_stage = "add_media"
+                    if isinstance(error, APIError):
+                        raise
+                    raise APIError(
+                        "Could not store gallery upload", reason="gallery_storage_failed"
+                    ) from error
         except APIError as e:
             return fail(str(e), e.reason, e)
 
@@ -244,7 +244,7 @@ def new_post():
             user=user,
             project=project_slug,
             post=post_slug,
-            template=template,
+            template=PostType.GALLERY.value,
         )
         if wants_json:
             return jsonify({"redirect_url": url_for('.view_post', project=project_slug, post=post_slug)})
@@ -262,7 +262,7 @@ def view_project(project: str):
     posts_by_project = data_interface.get_posts_by_project(flask_login.current_user)
     project_obj = next((p for p in posts_by_project if p.name == project), None)
     if project_obj and project_obj.posts:
-        return redirect(url_for('.view_post', project=project, post=project_obj.posts[0]))
+        return redirect(url_for('.view_post', project=project, post=project_obj.posts[0].slug))
     same_named_post_dir = data_interface._post_dir(project, project)
     if (
         same_named_post_dir.is_dir()
@@ -323,11 +323,7 @@ def edit_post(project: str, post: str):
         g.loft_operation_stage = "update_metadata"
         g.loft_metadata_saved = False
         try:
-            if template == 'markdown':
-                source_md = request.form.get('source_md') or ''
-                di.update_markdown_post(project, post, title, source_md)
-                g.loft_metadata_saved = True
-            elif template == 'gallery':
+            if template == 'gallery':
                 description = (request.form.get('description') or '').strip()
                 media_order = None
                 raw_media_order = request.form.get('media_order')
@@ -373,15 +369,6 @@ def edit_post(project: str, post: str):
         return redirect(url_for('.view_post', project=project, post=post))
 
     posts_by_project = di.get_posts_by_project(flask_login.current_user)
-    if template == 'markdown':
-        return render_template(
-            "loft_edit_markdown.html",
-            project_name=project,
-            post_name=post,
-            meta=meta,
-            source_md=di.get_markdown_source(project, post),
-            posts_by_project=posts_by_project,
-        )
     if template == 'gallery':
         return render_template(
             "loft_edit_gallery.html",

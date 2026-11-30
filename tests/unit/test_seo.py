@@ -11,13 +11,12 @@ def loft_posts(tmp_path, monkeypatch):
     projects_dir = tmp_path / "loft" / "projects"
     post_dir = projects_dir / "journal" / "first-post"
     post_dir.mkdir(parents=True)
-    (post_dir / "source.md").write_text("Hello")
     meta = {
         "projects": {
             "journal": {
                 "posts": {
                     "first-post": {
-                        "type": "markdown",
+                        "type": "gallery",
                         "title": "First Post",
                         "date": "2026-06-01",
                         "owner": "alice",
@@ -29,12 +28,10 @@ def loft_posts(tmp_path, monkeypatch):
     (projects_dir.parent / "meta.json").write_text(json.dumps(meta))
 
     def patched_init(self):
-        from markdown_it import MarkdownIt
         BaseDataInterface.__init__(self)
         self.data_root = tmp_path
         self.projects_dir = projects_dir
         self._content_dir = projects_dir.parent
-        self._md = MarkdownIt("commonmark", {"html": False, "linkify": True, "breaks": True})
 
     monkeypatch.setattr(DataInterface, "__init__", patched_init)
 

@@ -10,6 +10,10 @@ import shutil
 from .helpers import _make_post, _post_meta
 
 
+def _slugs(project) -> list[str]:
+    return [post.slug for post in project.posts]
+
+
 class TestGetPostsByProjectSorting:
     def test_sorts_by_meta_date_descending(self, projects_dir):
         _make_post(projects_dir, "blog", "alpha", date="2024-01-01")
@@ -17,7 +21,7 @@ class TestGetPostsByProjectSorting:
         _make_post(projects_dir, "blog", "gamma", date="2024-03-01")
 
         result = DataInterface().get_posts_by_project()
-        assert result[0].posts == ["beta", "gamma", "alpha"]
+        assert _slugs(result[0]) == ["beta", "gamma", "alpha"]
 
     def test_falls_back_to_name_sort_when_no_meta(self, projects_dir):
         _make_post(projects_dir, "blog", "2024-03-zz")
@@ -25,14 +29,14 @@ class TestGetPostsByProjectSorting:
         _make_post(projects_dir, "blog", "2024-06-bb")
 
         result = DataInterface().get_posts_by_project()
-        assert result[0].posts == ["2024-06-bb", "2024-03-zz", "2024-01-aa"]
+        assert _slugs(result[0]) == ["2024-06-bb", "2024-03-zz", "2024-01-aa"]
 
     def test_date_meta_takes_priority_over_name(self, projects_dir):
         _make_post(projects_dir, "blog", "zzz-newest-name", date="2023-01-01")
         _make_post(projects_dir, "blog", "aaa-oldest-name", date="2025-01-01")
 
         result = DataInterface().get_posts_by_project()
-        assert result[0].posts == ["aaa-oldest-name", "zzz-newest-name"]
+        assert _slugs(result[0]) == ["aaa-oldest-name", "zzz-newest-name"]
 
     def test_unlisted_posts_are_sidebar_hidden_except_for_admins(self, projects_dir):
         _make_post(projects_dir, "ideas", "public")
@@ -47,11 +51,11 @@ class TestGetPostsByProjectSorting:
         elevated = User("eve", "x", "fe", is_elevated=True)
         admin = User("root", "x", "fr", is_admin=True)
 
-        assert DataInterface().get_posts_by_project()[0].posts == ["public"]
-        assert DataInterface().get_posts_by_project(normal)[0].posts == ["public"]
+        assert _slugs(DataInterface().get_posts_by_project()[0]) == ["public"]
+        assert _slugs(DataInterface().get_posts_by_project(normal)[0]) == ["public"]
         assert [p.name for p in DataInterface().get_posts_by_project()] == ["ideas"]
-        assert DataInterface().get_posts_by_project(elevated)[0].posts == ["public"]
-        assert DataInterface().get_posts_by_project(admin)[0].posts == ["public", "private"]
+        assert _slugs(DataInterface().get_posts_by_project(elevated)[0]) == ["public"]
+        assert _slugs(DataInterface().get_posts_by_project(admin)[0]) == ["public", "private"]
         assert "<h1>test</h1>" in DataInterface().get_post_content("ideas", "private")
 
     def test_restricted_visibility_requires_elevated_access(self, projects_dir):
@@ -64,36 +68,34 @@ class TestGetPostsByProjectSorting:
         normal = User("alice", "x", "fa", is_admin=False)
         elevated = User("eve", "x", "fe", is_elevated=True)
 
-        assert DataInterface().get_posts_by_project(normal)[0].posts == ["public"]
-        assert DataInterface().get_posts_by_project(elevated)[0].posts == ["public", "private"]
+        assert _slugs(DataInterface().get_posts_by_project(normal)[0]) == ["public"]
+        assert _slugs(DataInterface().get_posts_by_project(elevated)[0]) == ["public", "private"]
         assert DataInterface().user_can_view(normal, "ideas", "private") is False
         assert DataInterface().user_can_view(elevated, "ideas", "private") is True
         assert DataInterface().user_can_view(None, "ideas", "private") is False
 
 
-class TestMarkdownLifecycleAndAuthz:
-    def test_markdown_create_render_edit_and_ownership(self, projects_dir):
+class TestGalleryLifecycleAndAuthz:
+    def test_gallery_create_render_edit_and_ownership(self, projects_dir):
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
         bob = User("bob", "x", "fb", is_admin=False)
         admin = User("root", "x", "fr", is_admin=True)
 
-        proj, post = di.create_markdown_post(alice, "My Blog", "Hello World", "Hi **bob**.")
+        proj, post = di.create_gallery_post(alice, "My Album", "Hello World", "A <b>trip</b>")
 
         # Slug + persistence + meta
-        assert proj == "my-blog"
+        assert proj == "my-album"
         assert post == "hello-world"
         post_dir = projects_dir / proj / post
         meta = _post_meta(projects_dir, proj, post)
         assert meta["owner"] == "alice"
-        assert meta["type"] == "markdown"
-        assert (post_dir / "source.md").read_text() == "Hi **bob**."
-        assert not (post_dir / "meta.json").exists()
+        assert meta["type"] == "gallery"
         assert not (post_dir / "index.html").exists()
 
-        # Rendered body contains the markdown→HTML conversion and the byline
+        # Rendered on view: escaped description and byline
         content = di.get_post_content(proj, post)
-        assert "<strong>bob</strong>" in content
+        assert "A &lt;b&gt;trip&lt;/b&gt;" in content
         assert 'class="loft-post-author">alice' in content
 
         # Authorization: owner + admin allowed; stranger denied; legacy (no owner) is admin-only
@@ -105,18 +107,16 @@ class TestMarkdownLifecycleAndAuthz:
         assert di.user_can_edit(admin, "legacy", "old-post") is True
         assert di.user_can_edit(alice, "legacy", "old-post") is False
 
-        di.update_markdown_post(proj, post, "New Title", "Updated.")
-        assert (post_dir / "source.md").read_text() == "Updated."
+        di.update_gallery_meta(proj, post, "New Title", "Updated.", None)
         assert _post_meta(projects_dir, proj, post)["title"] == "New Title"
-        assert not (post_dir / "index.html").exists()
         assert "Updated." in di.get_post_content(proj, post)
 
     def test_duplicate_post_title_raises(self, projects_dir):
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
-        di.create_markdown_post(alice, "blog", "Same Title", "a")
+        di.create_gallery_post(alice, "blog", "Same Title", "")
         with pytest.raises(APIError, match="already exists"):
-            di.create_markdown_post(alice, "blog", "Same Title", "b")
+            di.create_gallery_post(alice, "blog", "Same Title", "")
 
 
 class TestLoftBackup:

@@ -6,6 +6,52 @@
         <div class="col-12 col-md-3 col-lg-2">
             {% include "loft_sidebar.html" %}
         </div>
+        <div class="col-12 col-md-9 col-lg-10">
+            <section class="loft-landing"
+                     data-gallery-loader
+                     data-gallery-stagger-ms="{{ loft_config.gallery_image_stagger_ms }}"
+                     data-gallery-max-retries="{{ loft_config.gallery_image_max_retries }}"
+                     data-gallery-retry-delay-ms="{{ loft_config.gallery_image_retry_delay_ms }}">
+                <header class="loft-landing-hero">
+                    <h1>Loft</h1>
+                    <p>Galleries and little experiments.</p>
+                </header>
+
+                {% if recent_posts %}
+                <div class="loft-card-grid">
+                    {% for post in recent_posts %}
+                    <a href="{{ url_for('.view_post', project=post.project, post=post.slug) }}"
+                       class="loft-card loft-card-{{ post.type.value }}">
+                        <div class="loft-card-cover">
+                            {% if post.cover %}
+                            <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="
+                                 data-gallery-src="{{ url_for('.post_asset', project=post.project, post=post.slug, filename=post.cover) }}"
+                                 alt="" decoding="async">
+                            {% else %}
+                            <i class="bi {% if post.type.value == 'gallery' %}bi-images{% else %}bi-code-square{% endif %}"
+                               aria-hidden="true"></i>
+                            {% endif %}
+                            {% if post.item_count %}
+                            <span class="loft-card-count"><i class="bi bi-images" aria-hidden="true"></i> {{ post.item_count }}</span>
+                            {% endif %}
+                        </div>
+                        <div class="loft-card-body">
+                            <span class="loft-card-topic">{{ post.project }}</span>
+                            <h2 class="loft-card-title">{{ post.title }}</h2>
+                            <span class="loft-card-meta">{{ post.owner }}{% if post.owner and post.date %} · {% endif %}{{ post.date[:10] }}</span>
+                        </div>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="loft-landing-empty">
+                    <i class="bi bi-house-heart" aria-hidden="true"></i>
+                    <p>Nothing in the loft yet.</p>
+                    <a href="{{ url_for('.new_post') }}" class="loft-btn loft-btn-primary">Make your first gallery</a>
+                </div>
+                {% endif %}
+            </section>
+        </div>
     </div>
 </div>
 {% endblock %}

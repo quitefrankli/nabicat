@@ -21,8 +21,12 @@ def _write_image(
     return path
 
 
-def _normalized_image(path: Path) -> Image.Image:
-    output = Image.open(BytesIO(normalize_image_to_webp(path)))
+def _normalize(path: Path, max_px: int = 1400) -> bytes:
+    return normalize_image_to_webp(path, max_px=max_px, quality=80)
+
+
+def _normalized_image(path: Path, max_px: int = 1400) -> Image.Image:
+    output = Image.open(BytesIO(_normalize(path, max_px)))
     output.load()
     return output
 
@@ -110,18 +114,17 @@ def test_rejects_image_above_configured_decoded_pixel_limit(
     )
 
     with pytest.raises(ImageProcessingError, match="decoded pixel limit"):
-        normalize_image_to_webp(source)
+        _normalize(source)
 
 
-def test_downsizes_to_configured_maximum_dimension(tmp_path, monkeypatch):
-    monkeypatch.setattr(ConfigManager().loft, "gallery_thumb_max_px", 40)
+def test_downsizes_to_requested_maximum_dimension(tmp_path):
     source = _write_image(
         tmp_path / "wide.png",
         Image.new("RGB", (100, 50)),
         "PNG",
     )
 
-    with _normalized_image(source) as normalized:
+    with _normalized_image(source, max_px=40) as normalized:
         assert normalized.size == (40, 20)
 
 
@@ -130,7 +133,7 @@ def test_invalid_content_has_a_stable_processing_error(tmp_path):
     source.write_bytes(b"not an image")
 
     with pytest.raises(ImageProcessingError, match="Could not decode"):
-        normalize_image_to_webp(source)
+        _normalize(source)
 
 
 def test_animated_image_uses_documented_first_frame(tmp_path):

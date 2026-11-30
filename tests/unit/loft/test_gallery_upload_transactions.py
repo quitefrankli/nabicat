@@ -27,15 +27,10 @@ def projects_dir(tmp_path, monkeypatch):
     )
 
     def patched_init(self):
-        from markdown_it import MarkdownIt
         BaseDataInterface.__init__(self)
         self.data_root = tmp_path
         self.projects_dir = projects
         self._content_dir = projects.parent
-        self._md = MarkdownIt(
-            "commonmark",
-            {"html": False, "linkify": True, "breaks": True},
-        )
 
     monkeypatch.setattr(DataInterface, "__init__", patched_init)
     return projects
@@ -84,7 +79,15 @@ def _gallery_filenames(
     ]
 
 
-def _mock_video_validation(monkeypatch) -> None:
+def _published_files(post_dir: Path) -> set[str]:
+    return {
+        path.relative_to(post_dir).as_posix()
+        for path in post_dir.rglob("*")
+        if path.is_file()
+    }
+
+
+def _mock_video_tools(monkeypatch) -> None:
     def valid_video(self, path, display_name):
         return VideoInfo(
             duration=0.25,
@@ -97,8 +100,12 @@ def _mock_video_validation(monkeypatch) -> None:
             pixel_format="yuv420p",
         )
 
+    def poster_frame(self, src, dst, display_name, duration):
+        Image.new("RGB", (8, 8), color=(90, 120, 90)).save(dst, format="PNG")
+
     monkeypatch.setattr(DataInterface, "_validate_video", valid_video)
     monkeypatch.setattr(DataInterface, "_validate_normalized_video", valid_video)
+    monkeypatch.setattr(DataInterface, "_extract_poster_frame", poster_frame)
 
 
 def test_failed_later_item_rolls_back_whole_batch(gallery, monkeypatch):
@@ -132,8 +139,8 @@ def test_concurrent_same_basename_uploads_publish_unique_files(
     both_uploads_prepared = Barrier(2, timeout=5)
     original_normalize_image = DataInterface._normalize_gallery_image
 
-    def synchronize_preparation(self, source, filename):
-        result = original_normalize_image(self, source, filename)
+    def synchronize_preparation(self, source, filename, **kwargs):
+        result = original_normalize_image(self, source, filename, **kwargs)
         both_uploads_prepared.wait()
         return result
 
@@ -164,7 +171,9 @@ def test_concurrent_same_basename_uploads_publish_unique_files(
     assert len(filenames) == 2
     assert len(set(filenames)) == 2
     assert set(filenames) == {"photo.webp", "photo-2.webp"}
-    assert {path.name for path in post_dir.iterdir()} == set(filenames)
+    assert _published_files(post_dir) == set(filenames) | {
+        f"thumbs/{filename}.webp" for filename in filenames
+    }
 
 
 def test_post_deleted_during_preparation_cannot_be_recreated(
@@ -176,11 +185,11 @@ def test_post_deleted_during_preparation_cannot_be_recreated(
     allow_preparation_to_finish = Event()
     original_normalize_image = DataInterface._normalize_gallery_image
 
-    def pause_preparation(self, source, filename):
+    def pause_preparation(self, source, filename, **kwargs):
         preparation_started.set()
         if not allow_preparation_to_finish.wait(timeout=5):
             raise TimeoutError("test did not release gallery preparation")
-        return original_normalize_image(self, source, filename)
+        return original_normalize_image(self, source, filename, **kwargs)
 
     monkeypatch.setattr(
         DataInterface,
@@ -215,13 +224,14 @@ def test_quota_allows_large_source_when_finalized_video_fits(
 ):
     data_interface, owner, project, post, post_dir = gallery
     finalized_bytes = b"small normalized mp4"
-    source_bytes = b"x" * 4096
+    thumbnail_allowance = 4096
+    source_bytes = b"x" * 65536
     monkeypatch.setattr(
         ConfigManager().loft,
         "non_admin_quota_bytes",
-        len(finalized_bytes) + 1,
+        len(finalized_bytes) + thumbnail_allowance,
     )
-    _mock_video_validation(monkeypatch)
+    _mock_video_tools(monkeypatch)
 
     def write_normalized_video(self, src, dst, display_name, info):
         self.atomic_write(dst, data=finalized_bytes)
@@ -239,6 +249,7 @@ def test_quota_allows_large_source_when_finalized_video_fits(
         [_video_upload("compressible.mov", source_bytes)],
     ) == 1
     assert (post_dir / "compressible.mp4").read_bytes() == finalized_bytes
+    assert (post_dir / "thumbs" / "compressible.mp4.webp").exists()
     assert _gallery_filenames(data_interface, project, post) == [
         "compressible.mp4"
     ]
@@ -256,7 +267,7 @@ def test_quota_rejects_oversized_finalized_video_without_orphan(
         "non_admin_quota_bytes",
         len(source_bytes) + 1,
     )
-    _mock_video_validation(monkeypatch)
+    _mock_video_tools(monkeypatch)
 
     def write_normalized_video(self, src, dst, display_name, info):
         self.atomic_write(dst, data=finalized_bytes)
@@ -319,7 +330,7 @@ def test_batch_rejects_second_video_before_second_transcode(
     monkeypatch,
 ):
     data_interface, owner, project, post, post_dir = gallery
-    _mock_video_validation(monkeypatch)
+    _mock_video_tools(monkeypatch)
     transcodes = 0
 
     def write_normalized_video(self, src, dst, display_name, info):
@@ -378,7 +389,7 @@ def test_chmod_failure_rolls_back_moved_file_and_metadata(
         )
 
     assert _gallery_filenames(data_interface, project, post) == []
-    assert list(post_dir.iterdir()) == []
+    assert _published_files(post_dir) == set()
 
 
 def test_next_upload_recovers_unreferenced_crashed_publish(
@@ -387,6 +398,9 @@ def test_next_upload_recovers_unreferenced_crashed_publish(
     data_interface, owner, project, post, post_dir = gallery
     orphan = post_dir / "orphan.webp"
     orphan.write_bytes(b"normalized but never committed")
+    orphan_thumb = post_dir / "thumbs" / "orphan.webp.webp"
+    orphan_thumb.parent.mkdir()
+    orphan_thumb.write_bytes(b"thumbnail never committed")
     journal = post_dir / ".gallery-publish-test.json"
     journal.write_text(
         '{"filenames": ["orphan.webp"]}',
@@ -401,6 +415,7 @@ def test_next_upload_recovers_unreferenced_crashed_publish(
     ) == 1
 
     assert not orphan.exists()
+    assert not orphan_thumb.exists()
     assert not journal.exists()
     assert _gallery_filenames(data_interface, project, post) == ["new.webp"]
 

@@ -449,8 +449,15 @@ class LoftConfig:
         "TIFF",
         "WEBP",
     )
-    gallery_thumb_max_px: int = 1400
-    gallery_thumb_quality: int = 80
+    gallery_display_max_px: int = 1400
+    gallery_display_quality: int = 80
+    # Small WebP stored beside each item (image downscale or video poster
+    # frame) for landing covers, gallery tiles and edit tiles.
+    gallery_thumb_max_px: int = 640
+    gallery_thumb_quality: int = 75
+    gallery_thumb_dirname: str = "thumbs"
+    gallery_video_poster_time_s: float = 1.0
+    gallery_video_poster_timeout_s: int = 30
     max_image_pixels: int = 120_000_000
     gallery_image_max_batch_pixels: int = 1_200_000_000
     gallery_video_max_upload_bytes: int = 1024 * 1024 * 1024
@@ -525,7 +532,6 @@ class LoftConfig:
     gallery_image_retry_delay_ms: int = 1000
     title_max_chars: int = 120
     description_max_chars: int = 2048
-    markdown_max_chars: int = 256 * 1024
     project_slug_max_chars: int = 64
 
 

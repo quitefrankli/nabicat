@@ -14,21 +14,16 @@ document.addEventListener("DOMContentLoaded", function() {
 
     treeProjects.forEach(function(project) {
         const treeItem = project.closest(".tree-item");
-        const posts = treeItem.querySelector(".tree-posts");
 
         const shouldOpen = project.classList.contains("active")
-            || posts.querySelector(".tree-post.active")
+            || treeItem.querySelector(".tree-post.active")
             || project.dataset.project === openParam;
 
-        if (shouldOpen) {
-            treeItem.classList.add("expanded");
-            posts.classList.add("show");
-        }
+        if (shouldOpen) treeItem.classList.add("expanded");
 
         project.addEventListener("click", function(e) {
             e.preventDefault();
             treeItem.classList.toggle("expanded");
-            posts.classList.toggle("show");
         });
     });
 
@@ -100,9 +95,18 @@ document.addEventListener("DOMContentLoaded", function() {
     });
 
     const setupGalleryImages = function() {
-        const gallery = document.querySelector(".loft-gallery");
+        const gallery = document.querySelector("[data-gallery-loader]");
         const galleryImages = Array.from(document.querySelectorAll("img[data-gallery-src]"));
         if (!gallery || galleryImages.length === 0) return;
+
+        // Shimmer until the real image (not the placeholder) has loaded.
+        galleryImages.forEach(img => {
+            const holder = img.closest("figure, .loft-card-cover");
+            holder.classList.add("is-loading");
+            img.addEventListener("load", () => {
+                if (!img.src.startsWith("data:")) holder.classList.remove("is-loading");
+            });
+        });
 
         const staggerMs = Number(gallery.dataset.galleryStaggerMs);
         const maxRetries = Number(gallery.dataset.galleryMaxRetries);
@@ -212,19 +216,6 @@ document.addEventListener("DOMContentLoaded", function() {
                 syncSoundButton(video);
             });
         }
-        if (video.hasAttribute("data-video-expand")) {
-            video.addEventListener("click", () => {
-                const expanded = container.classList.toggle("is-expanded");
-                document.body.classList.toggle("loft-video-expanded", expanded);
-            });
-        }
-    });
-    document.addEventListener("keydown", event => {
-        if (event.key !== "Escape") return;
-        const expanded = document.querySelector(".loft-gallery-video.is-expanded");
-        if (!expanded) return;
-        expanded.classList.remove("is-expanded");
-        document.body.classList.remove("loft-video-expanded");
     });
 
     const reorderGrid = document.querySelector("[data-reorder-grid]");
@@ -258,38 +249,8 @@ document.addEventListener("DOMContentLoaded", function() {
         syncOrder();
     }
 
-    // Gallery lightbox
-    const galleryButtons = document.querySelectorAll(".loft-gallery-photo-btn");
-    if (galleryButtons.length > 0) {
-        const lb = document.createElement("div");
-        lb.className = "loft-lightbox";
-        lb.innerHTML = '<span class="loft-lightbox-close" aria-label="Close">&times;</span><img alt="">';
-        document.body.appendChild(lb);
-        const lbImg = lb.querySelector("img");
-        const close = () => { lb.classList.remove("open"); lbImg.src = ""; };
-
-        galleryButtons.forEach(btn => {
-            btn.addEventListener("click", () => {
-                lbImg.src = btn.dataset.full;
-                lb.classList.add("open");
-            });
-        });
-        lb.querySelector(".loft-lightbox-close").addEventListener("click", close);
-        lb.addEventListener("click", e => { if (e.target === lb) close(); });
-        document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
-    }
-
-    const templateRadios = document.querySelectorAll('input[name="template"]');
-    const templateFields = document.querySelectorAll("[data-template-field]");
-    const syncTemplateFields = () => {
-        const selected = document.querySelector('input[name="template"]:checked');
-        if (!selected) return;
-        templateFields.forEach(field => {
-            field.hidden = field.dataset.templateField !== selected.value;
-        });
-    };
-    templateRadios.forEach(radio => radio.addEventListener("change", syncTemplateFields));
-    syncTemplateFields();
+    setupMediaViewer();
+    setupPostExtras();
 
     const existingProject = document.getElementById("project-existing");
     const newProject = document.getElementById("project-new");
@@ -302,3 +263,156 @@ document.addEventListener("DOMContentLoaded", function() {
         });
     }
 });
+
+// Full-screen viewer for gallery media: previous/next, keyboard, swipe, counter,
+// and the browser back button closes it.
+function setupMediaViewer() {
+    const feed = document.querySelector(".loft-gallery-feed");
+    if (!feed) return;
+    const figures = Array.from(feed.querySelectorAll("figure.loft-gallery-photo"));
+    if (figures.length === 0) return;
+    const items = figures.map(figure => {
+        const button = figure.querySelector(".loft-gallery-photo-btn");
+        if (button) return { type: "image", src: button.dataset.full };
+        return { type: "video", src: figure.querySelector("video source").getAttribute("src") };
+    });
+
+    const viewer = document.createElement("div");
+    viewer.className = "loft-viewer";
+    viewer.hidden = true;
+    viewer.setAttribute("role", "dialog");
+    viewer.setAttribute("aria-modal", "true");
+    viewer.setAttribute("aria-label", "Media viewer");
+    viewer.innerHTML = `
+        <button type="button" class="loft-viewer-btn loft-viewer-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+        <button type="button" class="loft-viewer-btn loft-viewer-prev" aria-label="Previous"><i class="bi bi-chevron-left"></i></button>
+        <div class="loft-viewer-stage"></div>
+        <button type="button" class="loft-viewer-btn loft-viewer-next" aria-label="Next"><i class="bi bi-chevron-right"></i></button>
+        <div class="loft-viewer-counter" aria-live="polite"></div>`;
+    document.body.appendChild(viewer);
+    const stage = viewer.querySelector(".loft-viewer-stage");
+    const counter = viewer.querySelector(".loft-viewer-counter");
+    let current = 0;
+
+    const createMedia = item => {
+        if (item.type === "image") {
+            const img = document.createElement("img");
+            img.src = item.src;
+            img.alt = "";
+            return img;
+        }
+        const video = document.createElement("video");
+        Object.assign(video, { src: item.src, loop: true, controls: true, playsInline: true });
+        video.play().catch(() => { video.muted = true; video.play().catch(() => {}); });
+        return video;
+    };
+
+    const show = (index, direction = 0) => {
+        current = (index + items.length) % items.length;
+        const media = createMedia(items[current]);
+        media.className = "loft-viewer-media";
+        media.dataset.direction = String(direction);
+        stage.replaceChildren(media);
+        counter.textContent = `${current + 1} / ${items.length}`;
+        const next = items[(current + 1) % items.length];
+        if (next.type === "image") new Image().src = next.src;
+    };
+
+    const isOpen = () => !viewer.hidden;
+    const hide = () => {
+        viewer.classList.remove("is-open");
+        document.body.classList.remove("loft-viewer-active");
+        viewer.hidden = true;
+        stage.replaceChildren();
+    };
+    const open = index => {
+        show(index);
+        viewer.hidden = false;
+        requestAnimationFrame(() => viewer.classList.add("is-open"));
+        document.body.classList.add("loft-viewer-active");
+        history.pushState({ loftViewer: true }, "");
+    };
+    const close = () => {
+        if (history.state && history.state.loftViewer) history.back();
+        else hide();
+    };
+    window.addEventListener("popstate", () => { if (isOpen()) hide(); });
+
+    feed.addEventListener("click", event => {
+        const figure = event.target.closest("figure.loft-gallery-photo");
+        if (!figure || event.target.closest("[data-video-sound]")) return;
+        open(figures.indexOf(figure));
+    });
+    viewer.querySelector(".loft-viewer-close").addEventListener("click", close);
+    viewer.querySelector(".loft-viewer-prev").addEventListener("click", () => show(current - 1, -1));
+    viewer.querySelector(".loft-viewer-next").addEventListener("click", () => show(current + 1, 1));
+    viewer.addEventListener("click", event => {
+        if (event.target === viewer || event.target === stage) close();
+    });
+    document.addEventListener("keydown", event => {
+        if (!isOpen()) return;
+        if (event.key === "Escape") close();
+        else if (event.key === "ArrowLeft") show(current - 1, -1);
+        else if (event.key === "ArrowRight") show(current + 1, 1);
+    });
+
+    let touchStart = null;
+    viewer.addEventListener("touchstart", event => {
+        touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    }, { passive: true });
+    viewer.addEventListener("touchend", event => {
+        if (!touchStart) return;
+        const dx = event.changedTouches[0].clientX - touchStart.x;
+        const dy = event.changedTouches[0].clientY - touchStart.y;
+        touchStart = null;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+            const direction = dx < 0 ? 1 : -1;
+            show(current + direction, direction);
+        } else if (dy > 90) {
+            close();
+        }
+    });
+}
+
+// Reading progress bar and a share button on templated post pages.
+function setupPostExtras() {
+    const post = document.querySelector(".post-content .loft-post");
+    if (!post) return;
+
+    const bar = document.createElement("div");
+    bar.className = "loft-read-progress";
+    document.body.appendChild(bar);
+    const updateProgress = () => {
+        const rect = post.getBoundingClientRect();
+        const scrollable = rect.height - window.innerHeight;
+        const progress = scrollable > 0 ? Math.min(1, Math.max(0, -rect.top / scrollable)) : 1;
+        bar.style.transform = `scaleX(${progress})`;
+    };
+    window.addEventListener("scroll", updateProgress, { passive: true });
+    window.addEventListener("resize", updateProgress);
+    updateProgress();
+
+    const header = post.querySelector(".loft-post-header");
+    if (!header) return;
+    const share = document.createElement("button");
+    share.type = "button";
+    share.className = "loft-share-btn";
+    share.innerHTML = '<i class="bi bi-share" aria-hidden="true"></i> <span>Share</span>';
+    const label = share.querySelector("span");
+    share.addEventListener("click", async () => {
+        const url = window.location.href.split("?")[0];
+        try {
+            if (navigator.share) {
+                await navigator.share({ title: document.title, url });
+                return;
+            }
+            await navigator.clipboard.writeText(url);
+            label.textContent = "Link copied";
+        } catch (error) {
+            if (error.name === "AbortError") return;
+            label.textContent = "Couldn't share";
+        }
+        setTimeout(() => { label.textContent = "Share"; }, 1800);
+    });
+    header.appendChild(share);
+}

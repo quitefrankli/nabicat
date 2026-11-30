@@ -1,6 +1,6 @@
-<div class="sidebar bg-light p-3 rounded">
+<div class="sidebar loft-sidebar p-3">
     <h5 class="mb-3">
-        <i class="bi bi-folder-fill text-primary me-2"></i>Topics
+        <i class="bi bi-folder-fill me-2"></i>Topics
     </h5>
 
     <div class="tree-nav">
@@ -13,12 +13,12 @@
                 <i class="bi bi-folder me-2"></i>
                 <span class="project-name flex-grow-1">{{ project.name }}</span>
             </div>
-            <div class="tree-posts ms-4 collapse">
+            <div class="tree-posts ms-4">
                 {% for post in project.posts %}
-                <a href="{{ url_for('.view_post', project=project.name, post=post) }}"
-                   class="tree-post d-block py-1 px-2 rounded text-decoration-none {% if post_name == post %}active{% endif %}">
-                    <i class="bi bi-file-text me-2"></i>
-                    <span class="post-title">{{ post }}</span>
+                <a href="{{ url_for('.view_post', project=project.name, post=post.slug) }}"
+                   class="tree-post d-block py-1 px-2 rounded text-decoration-none {% if post_name == post.slug %}active{% endif %}">
+                    <i class="bi {% if post.type.value == 'gallery' %}bi-images{% else %}bi-file-earmark-code{% endif %} me-2"></i>
+                    <span class="post-title">{{ post.title }}</span>
                 </a>
                 {% endfor %}
             </div>

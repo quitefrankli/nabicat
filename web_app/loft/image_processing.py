@@ -100,12 +100,12 @@ def _convert_to_srgb(image: Image.Image) -> Image.Image:
     return colour
 
 
-def normalize_image_to_webp(source: Path) -> bytes:
+def normalize_image_to_webp(source: Path, *, max_px: int, quality: int) -> bytes:
     """Decode ``source`` by content and return metadata-free WebP bytes.
 
     The first frame is used for animated inputs. Orientation is applied before
-    resizing, transparency is retained, and embedded colour is transformed to
-    sRGB when Pillow can interpret the source profile.
+    resizing to fit within ``max_px``, transparency is retained, and embedded
+    colour is transformed to sRGB when Pillow can interpret the source profile.
     """
 
     cfg = ConfigManager().loft
@@ -123,7 +123,7 @@ def normalize_image_to_webp(source: Path) -> bytes:
             oriented = ImageOps.exif_transpose(opened)
             normalized = _convert_to_srgb(oriented)
             normalized.thumbnail(
-                (cfg.gallery_thumb_max_px, cfg.gallery_thumb_max_px),
+                (max_px, max_px),
                 Image.Resampling.LANCZOS,
             )
 
@@ -138,7 +138,7 @@ def normalize_image_to_webp(source: Path) -> bytes:
             metadata_free.save(
                 output,
                 "WEBP",
-                quality=cfg.gallery_thumb_quality,
+                quality=quality,
                 method=6,
             )
             return output.getvalue()

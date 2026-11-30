@@ -45,6 +45,27 @@
                     {{ post_content | safe }}
                 </div>
             </article>
+            {% set project = posts_by_project | selectattr('name', 'equalto', project_name) | first %}
+            {% set slugs = project.posts | map(attribute='slug') | list if project else [] %}
+            {% if post_name in slugs and slugs | length > 1 %}
+            {% set idx = slugs.index(post_name) %}
+            <nav class="loft-post-nav" aria-label="More in {{ project_name }}">
+                {% if idx + 1 < slugs | length %}
+                {% set older = project.posts[idx + 1] %}
+                <a class="loft-post-nav-link is-prev" href="{{ url_for('.view_post', project=project_name, post=older.slug) }}">
+                    <span class="loft-post-nav-dir"><i class="bi bi-arrow-left" aria-hidden="true"></i> Older</span>
+                    <span class="loft-post-nav-title">{{ older.title }}</span>
+                </a>
+                {% endif %}
+                {% if idx > 0 %}
+                {% set newer = project.posts[idx - 1] %}
+                <a class="loft-post-nav-link is-next" href="{{ url_for('.view_post', project=project_name, post=newer.slug) }}">
+                    <span class="loft-post-nav-dir">Newer <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                    <span class="loft-post-nav-title">{{ newer.title }}</span>
+                </a>
+                {% endif %}
+            </nav>
+            {% endif %}
         </div>
     </div>
 </div>

@@ -15,9 +15,8 @@ from .helpers import _make_post
 
 class TestLoftFailureAudit:
     @pytest.mark.parametrize("data,reason", [
-        ({"template": "gallery", "title": "private title"}, "topic_required"),
-        ({"project_new": "private topic", "title": "private title"}, "invalid_template"),
-        ({"project_new": "private topic", "template": "gallery"}, "title_required"),
+        ({"title": "private title"}, "topic_required"),
+        ({"project_new": "private topic"}, "title_required"),
     ])
     def test_creation_rejections_are_audited_without_content(
         self, client, projects_dir, monkeypatch, caplog, data, reason,
@@ -53,7 +52,7 @@ class TestLoftFailureAudit:
         with client.session_transaction() as session:
             session["_user_id"] = alice.id
         response = client.post("/loft/new", data={"project_existing": "album",
-            "title": "private title", "template": "gallery"},
+            "title": "private title"},
             headers={"X-Requested-With": "XMLHttpRequest"})
         assert response.status_code == 400
         assert '"reason": "post_already_exists"' in caplog.text
@@ -66,7 +65,7 @@ class TestLoftFailureAudit:
         with client.session_transaction() as session:
             session["_user_id"] = alice.id
         response = client.post("/loft/new", data={"project_new": "album",
-            "title": "private title", "template": "gallery",
+            "title": "private title",
             "files": (BytesIO(b"secret bytes"), "private-file.png")},
             headers={"X-Requested-With": "XMLHttpRequest"})
         assert response.status_code == 400
@@ -89,7 +88,7 @@ class TestLoftFailureAudit:
             session["_user_id"] = alice.id
         with pytest.raises(OSError):
             client.post("/loft/new", data={"project_new": "album",
-                "title": "private title", "template": "gallery"})
+                "title": "private title"})
         assert '"event": "loft.operation_failed"' in caplog.text
         assert '"error_type": "OSError"' in caplog.text
         assert '"stage": "create_post"' in caplog.text

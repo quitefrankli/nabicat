@@ -683,3 +683,39 @@ class GalleryVideoProcessor:
             f"Could not process {display_name} as a video",
         )
 
+
+    def _extract_poster_frame(
+        self,
+        src: Path,
+        dst: Path,
+        display_name: str,
+        duration: float | None,
+    ) -> None:
+        """Write one PNG frame of a normalized gallery video to ``dst``.
+
+        Seeks a little way in to skip black lead-in frames, but never past the
+        midpoint of short clips.
+        """
+        cfg = ConfigManager().loft
+        seek_s = cfg.gallery_video_poster_time_s
+        if duration is not None:
+            seek_s = min(seek_s, duration / 2)
+        self._run_media_command(
+            [
+                "ffmpeg",
+                "-y",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel", "error",
+                "-protocol_whitelist", cfg.gallery_video_protocol_whitelist,
+                "-ss", f"{seek_s:.3f}",
+                "-i", str(src),
+                "-frames:v", "1",
+                "-an", "-dn", "-sn",
+                "-f", "image2",
+                "-c:v", "png",
+                str(dst),
+            ],
+            cfg.gallery_video_poster_timeout_s,
+            f"Could not create a preview for {display_name}",
+        )

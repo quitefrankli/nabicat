@@ -11,6 +11,12 @@
 <script defer src="{{ url_for('loft.static', filename='loft.js') }}"></script>
 {% endblock %}
 
+{% block content %}
+<div class="loft-page">
+  {{ super() }}
+</div>
+{% endblock %}
+
 {% block page_actions %}
   <li>
     <a class="dropdown-item d-flex align-items-center gap-2" href="{{ url_for('loft.new_post') }}">
