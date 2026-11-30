@@ -330,70 +330,37 @@ document.addEventListener('click', async event => {
 	}
 });
 
-// Pagination for summary goals
-let summaryCurrentPage = 0;
-let summaryHasMoreGoals = false;
+// Pagination. The page number lives on the button so a button re-rendered by
+// refreshTodoistPage starts from the first page again.
+const LOAD_MORE_ENDPOINTS = {
+	summary: '/todoist/api/summary_goals_page',
+	completed: '/todoist/api/completed_goals_page',
+};
+const LOAD_MORE_LABEL = '<i class="bi bi-arrow-down me-2"></i>Load More';
 
-function loadMoreSummaryGoals() {
-	const btn = document.getElementById('load-more-btn');
-	if (!btn) return;
-	
+function loadMoreGoals(btn) {
+	const nextPage = Number(btn.dataset.page || 0) + 1;
 	btn.disabled = true;
 	btn.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>Loading...';
-	
-	summaryCurrentPage++;
-	fetch(`/todoist/api/summary_goals_page?page=${summaryCurrentPage}`)
+
+	fetch(`${LOAD_MORE_ENDPOINTS[btn.dataset.loadMore]}?page=${nextPage}`)
 		.then(response => response.json())
 		.then(data => {
 			const container = document.getElementById('goals-container');
-			container.innerHTML += data.html;
-			initGoalDragAndDrop(container);
-			summaryHasMoreGoals = data.has_more;
-			
-			if (!summaryHasMoreGoals) {
+			container.insertAdjacentHTML('beforeend', data.html);
+			if (btn.dataset.loadMore === 'summary') initGoalDragAndDrop(container);
+			btn.dataset.page = nextPage;
+			if (!data.has_more) {
 				btn.remove();
 			} else {
 				btn.disabled = false;
-				btn.innerHTML = '<i class="bi bi-arrow-down me-2"></i>Load More';
+				btn.innerHTML = LOAD_MORE_LABEL;
 			}
 		})
 		.catch(error => {
 			console.error('Error loading more goals:', error);
 			btn.disabled = false;
-			btn.innerHTML = '<i class="bi bi-arrow-down me-2"></i>Load More';
-		});
-}
-
-// Pagination for completed goals
-let completedCurrentPage = 0;
-let completedHasMoreGoals = false;
-
-function loadMoreCompletedGoals() {
-	const btn = document.getElementById('load-more-btn');
-	if (!btn) return;
-	
-	btn.disabled = true;
-	btn.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>Loading...';
-	
-	completedCurrentPage++;
-	fetch(`/todoist/api/completed_goals_page?page=${completedCurrentPage}`)
-		.then(response => response.json())
-		.then(data => {
-			const container = document.getElementById('goals-container');
-			container.innerHTML += data.html;
-			completedHasMoreGoals = data.has_more;
-			
-			if (!completedHasMoreGoals) {
-				btn.remove();
-			} else {
-				btn.disabled = false;
-				btn.innerHTML = '<i class="bi bi-arrow-down me-2"></i>Load More';
-			}
-		})
-		.catch(error => {
-			console.error('Error loading more goals:', error);
-			btn.disabled = false;
-			btn.innerHTML = '<i class="bi bi-arrow-down me-2"></i>Load More';
+			btn.innerHTML = LOAD_MORE_LABEL;
 		});
 }
 
@@ -414,12 +381,10 @@ document.addEventListener('DOMContentLoaded', function() {
 		});
 	});
 
-	const loadMoreButton = document.querySelector('[data-load-more]');
-	if (loadMoreButton?.dataset.loadMore === 'summary') {
-		loadMoreButton.addEventListener('click', loadMoreSummaryGoals);
-	} else if (loadMoreButton?.dataset.loadMore === 'completed') {
-		loadMoreButton.addEventListener('click', loadMoreCompletedGoals);
-	}
+	document.addEventListener('click', function(event) {
+		const button = event.target.closest('[data-load-more]');
+		if (button && !button.disabled) loadMoreGoals(button);
+	});
 
 	initGoalDragAndDrop();
 });
