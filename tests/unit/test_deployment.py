@@ -13,7 +13,17 @@ from web_app.config import ConfigManager
 def test_nginx_forwards_original_https_scheme():
     nginx_config = Path("nabicat.conf").read_text()
 
-    assert nginx_config.count("proxy_set_header X-Forwarded-Proto $scheme;") == 2
+    assert nginx_config.count("proxy_set_header X-Forwarded-Proto $scheme;") == 3
+
+
+def test_nginx_gives_files_their_own_rate_limit_budget():
+    nginx_config = Path("nabicat.conf").read_text()
+    assets = nginx_config.split("location ~* \\.(?:css|js|", 1)[1].split("}", 1)[0]
+    pages = nginx_config.split("\tlocation / {", 1)[1].split("}", 1)[0]
+
+    assert "|webp|" in assets and "|mp4|" in assets
+    assert "limit_req zone=assets burst=60 nodelay;" in assets
+    assert "limit_req zone=ratelimit burst=10 nodelay;" in pages
 
 
 def test_synchronous_app_requests_have_aligned_proxy_and_worker_timeouts():
