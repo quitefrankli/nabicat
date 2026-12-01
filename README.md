@@ -121,6 +121,18 @@ systemctl list-timers 'nabicat-*'
 sudo systemctl start nabicat-scheduled-job@backup.service
 ```
 
+### One-off maintenance jobs
+
+Data backfills and similar one-off fixes run through the admin API rather than
+over SSH. Only jobs registered in `web_app/maintenance.py` can run; each lives
+in the subapp it changes, must be safe to re-run, and defaults to a dry run.
+
+```bash
+python scripts/api_helper.py maintenance                      # list jobs
+python scripts/api_helper.py maintenance <job>                # dry run
+python scripts/api_helper.py maintenance <job> --apply        # make changes
+```
+
 ### Logs
 
 stdout is captured by journald

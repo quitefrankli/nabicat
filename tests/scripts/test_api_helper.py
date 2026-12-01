@@ -740,3 +740,17 @@ def test_logs_paginate_filters_and_write_output(helper, monkeypatch, tmp_path, a
     else:
         assert 'request_id=trace' in text
         assert text.count('ValueError: broken') == 2
+
+
+@pytest.mark.parametrize('flags,dry_run', [([], True), (['--apply'], False)])
+def test_maintenance_defaults_to_dry_run_and_reports(helper, monkeypatch, flags, dry_run):
+    post = MagicMock(return_value=api_response({
+        'success': True, 'summary': '1 processed, 0 failed', 'details': ['a/b/c.webp: created'],
+        'failed': 0, 'run_id': 'r1',
+    }))
+    monkeypatch.setattr(helper.requests, 'post', post)
+    result = CliRunner(mix_stderr=False).invoke(helper.cli, ['maintenance', 'loft-backfill-thumbnails', *flags])
+    assert result.exit_code == 0
+    assert post.call_args.kwargs['json'] == {'job': 'loft-backfill-thumbnails', 'dry_run': dry_run}
+    assert 'a/b/c.webp: created' in result.stdout
+    assert '1 processed, 0 failed' in result.stdout

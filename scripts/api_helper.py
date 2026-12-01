@@ -492,6 +492,25 @@ def list_files(path: str, as_json: bool) -> None:
         click.echo(f"{entry.get('uploaded_at') or 'Unknown date'}  {entry['name']}{suffix}{size_text}")
 
 @cli.command()
+@click.argument("job", required=False)
+@click.option("--apply", "apply_changes", is_flag=True, default=False,
+              help="Make the changes. Without this the job only reports what it would do.")
+def maintenance(job: str | None, apply_changes: bool) -> None:
+    """List maintenance jobs, or run JOB (a dry run unless --apply is given)."""
+    if job is None:
+        result = _response_json(send_request("api/maintenance"))
+        for entry in result.get("jobs", []):
+            click.echo(f"{entry['name']}: {entry['description']}")
+        return
+    result = _response_json(send_request("api/maintenance", {"job": job, "dry_run": not apply_changes}))
+    for line in result.get("details", []):
+        click.echo(f"  {line}")
+    mode = "Applied" if apply_changes else "Dry run"
+    click.echo(f"{mode}: {result.get('summary', '')} (run {result.get('run_id', '?')})")
+    if result.get("failed"):
+        raise click.ClickException(f"{result['failed']} item(s) failed; see the server logs.")
+
+@cli.command()
 def backup() -> None:
     send_request("api/backup")
     click.echo("Backup completed successfully.")

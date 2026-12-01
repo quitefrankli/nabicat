@@ -25,6 +25,7 @@ from web_app.errors import APIError, AuthenticationError
 from web_app.api_auth import issue_api_token, authenticate_api_token
 from web_app.api.logs import read_logs
 from web_app.logging_utils import log_event
+from web_app.maintenance import get_maintenance_jobs
 from web_app.file_transfer import file_download_response, parse_upload_request
 
 
@@ -234,6 +235,46 @@ def api_backup():
     )
 
     return jsonify({"success": True, "message": "Backup complete"})
+
+@api_api.route("/maintenance", methods=["POST"])
+@_handle_api_error
+def api_maintenance():
+    """List registered maintenance jobs, or run one (dry run unless dry_run is false)."""
+    request_body = parse_request()
+    jobs = get_maintenance_jobs()
+    name = request_body.get("job")
+    if name is None:
+        return jsonify({
+            "jobs": [{"name": job.name, "description": job.description} for job in jobs.values()],
+        })
+    job = jobs.get(name)
+    if job is None:
+        raise APIError(f"Unknown maintenance job: {name}", reason="unknown_maintenance_job")
+    dry_run = request_body.get("dry_run", True)
+    if not isinstance(dry_run, bool):
+        raise APIError("dry_run must be a boolean", reason="invalid_dry_run")
+
+    run_id = uuid.uuid4().hex
+    user = request_body.get("username")
+    log_event("api", "maintenance.started", user=user, job=name, dry_run=dry_run, run_id=run_id)
+    try:
+        report = job.run(dry_run)
+    except Exception as error:
+        log_event(
+            "api", "maintenance.failed", level=logging.ERROR, user=user,
+            job=name, dry_run=dry_run, run_id=run_id,
+            exc_info=error, error_type=type(error).__name__,
+        )
+        raise
+    log_event(
+        "api", "maintenance.completed", user=user, job=name, dry_run=dry_run,
+        run_id=run_id, items=len(report.details), failed=report.failed,
+    )
+    return jsonify({
+        "success": True, "job": name, "dry_run": dry_run, "run_id": run_id,
+        "summary": report.summary, "details": report.details, "failed": report.failed,
+    })
+
 
 @api_api.route("/push", methods=["POST"])
 @_handle_api_error
