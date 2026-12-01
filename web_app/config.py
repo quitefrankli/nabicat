@@ -827,6 +827,7 @@ class ConfigManager:
             "wp-",
         )
         self.scanner_methods = frozenset({"PROPFIND", "TRACK", "TRACE"})
+        self.rate_limited_retry_after_s = 2
         self.cache_max_age = 606461 # Default cache max age (1 week) in seconds, can be overridden by environment variable
         self.cache_browser_max_size_bytes = 10 * 1024 * 1024 * 1024
         self.cache_service_worker_version = "v2"

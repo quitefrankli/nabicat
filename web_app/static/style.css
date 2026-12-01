@@ -1008,6 +1008,36 @@ h6 {
 }
 
 /* ============================================
+   Status pages (e.g. rate limited)
+   ============================================ */
+
+.status-page {
+  max-width: 32rem;
+  padding: 2.5rem 2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: fadeInUp 0.5s ease both;
+}
+
+.status-page-code {
+  color: var(--hw-text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 0.25rem;
+}
+
+.status-page-icon {
+  font-size: 4rem;
+  opacity: 0.3;
+  color: var(--hw-forest);
+  margin-bottom: 1rem;
+}
+
+/* ============================================
    Print Styles
    ============================================ */
 

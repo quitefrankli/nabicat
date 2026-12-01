@@ -17,6 +17,7 @@ from flask_wtf.csrf import CSRFError
 
 from web_app.extensions import csrf
 from web_app.config import ConfigManager
+from web_app.error_pages import http_error_response
 from web_app.errors import APIError, AuthenticationError
 from web_app.file_transfer import parse_upload_request
 from web_app.loft.data_interface import DataInterface, PostType, PostVisibility
@@ -104,7 +105,7 @@ def loft_http_error(error):
             else error.name.lower().replace(" ", "_")
         )
         _audit_failure(reason, error=error, status=error.code)
-    return error.get_response()
+    return http_error_response(error)
 
 
 def audit_operation(func):

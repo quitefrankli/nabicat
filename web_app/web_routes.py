@@ -12,6 +12,9 @@ from flask import Response, abort, current_app, g, redirect, render_template, re
 from web_app.config import ConfigManager
 from web_app.data_interface import DataInterface
 from web_app.loft.data_interface import DataInterface as LoftDataInterface
+from werkzeug.exceptions import HTTPException
+
+from web_app.error_pages import http_error_response
 from web_app.logging_utils import log_event
 
 
@@ -248,6 +251,7 @@ def register_request_logging(app):
 
 
 def register_web_routes(app):
+    app.register_error_handler(HTTPException, http_error_response)
     app.context_processor(inject_app_name)
     app.add_url_rule("/", view_func=home)
     app.add_url_rule("/privacy", view_func=privacy)

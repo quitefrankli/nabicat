@@ -1,0 +1,26 @@
+{% extends "root_base.html" %}
+
+{% block page_title %}{{ copy.title }} — NabiCat{% endblock %}
+{% block robots_meta %}
+<meta name="robots" content="noindex">
+{% if retry_after_s %}<meta http-equiv="refresh" content="{{ retry_after_s }}">{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="container mt-5 mb-5">
+  <div class="status-page card border-0 shadow-soft mx-auto">
+    <i class="bi {{ copy.icon }} status-page-icon" aria-hidden="true"></i>
+    <p class="status-page-code">Error {{ status }}</p>
+    <h1 class="text-forest">{{ copy.title }}</h1>
+    <p class="text-muted mb-4">{{ copy.message }}</p>
+    <div class="d-flex gap-2 flex-wrap justify-content-center">
+      {% if status == 429 or status >= 500 %}
+      <a href="" class="btn btn-primary">Try again</a>
+      {% elif status == 401 %}
+      <a href="{{ url_for('account_api.login', next=request.path) }}" class="btn btn-primary">Log in</a>
+      {% endif %}
+      <a href="{{ url_for('home') }}" class="btn btn-outline-secondary">Home</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
