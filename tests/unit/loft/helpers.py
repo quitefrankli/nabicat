@@ -29,10 +29,12 @@ def _post_meta(projects_dir: Path, project: str, post: str) -> dict:
     return json.loads((projects_dir.parent / "meta.json").read_text())["projects"][project]["posts"][post]
 
 
-def _raw_post_archive() -> str:
+def _raw_post_archive(extra_files: dict[str, bytes] | None = None) -> str:
     archive = BytesIO()
     with zipfile.ZipFile(archive, "w") as zip_file:
         zip_file.writestr("index.html", "<h1>uploaded</h1>")
+        for name, data in (extra_files or {}).items():
+            zip_file.writestr(name, data)
     return base64.b64encode(gzip.compress(archive.getvalue())).decode()
 
 

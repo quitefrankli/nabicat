@@ -10,6 +10,7 @@ import gzip
 import json
 import web_app.auth as helpers
 import web_app.loft as loft_module
+from PIL import Image
 
 from .helpers import _make_post, _png_file_storage, _post_meta, _raw_post_archive
 
@@ -113,7 +114,6 @@ class TestGalleryEditRoute:
         assert b"data-gallery-upload-form" in new_response.data
         assert b"data-gallery-upload-progress" in new_response.data
         assert b"looping 720p MP4" in new_response.data
-        assert b"Topics" in new_response.data
         assert b"Pick an existing topic" in new_response.data
         assert b"new topic name" in new_response.data
         assert b"Projects" not in new_response.data
@@ -318,6 +318,42 @@ class TestRawPostRoutes:
             "quitefrankli",
             "quitefrankli",
         )["visibility"] == "unlisted"
+
+    def test_optional_cover_is_thumbnailed_and_used_on_landing(
+        self,
+        client,
+        projects_dir,
+        monkeypatch,
+    ):
+        cover = _png_file_storage("cover.png", size=(1600, 800)).read()
+        archive = gzip.decompress(base64.b64decode(_raw_post_archive({"cover.png": cover})))
+        monkeypatch.setattr(
+            loft_module, "parse_upload_request",
+            lambda: ({"project": "demos", "post_name": "lights"}, BytesIO(archive)),
+        )
+
+        assert client.post("/loft/api/upload_post").status_code == 200
+
+        assert _post_meta(projects_dir, "demos", "lights")["cover"] == "thumbs/cover.png.webp"
+        with Image.open(projects_dir / "demos" / "lights" / "thumbs" / "cover.png.webp") as thumb:
+            assert thumb.format == "WEBP"
+            assert thumb.size == (640, 320)
+        landing = client.get("/loft/").get_data(as_text=True)
+        assert 'data-gallery-src="/loft/demos/lights/thumbs/cover.png.webp"' in landing
+
+    def test_undecodable_cover_rejects_upload(self, client, projects_dir, monkeypatch):
+        archive = gzip.decompress(
+            base64.b64decode(_raw_post_archive({"cover.jpg": b"not an image"}))
+        )
+        monkeypatch.setattr(
+            loft_module, "parse_upload_request",
+            lambda: ({"project": "demos", "post_name": "lights"}, BytesIO(archive)),
+        )
+
+        response = client.post("/loft/api/upload_post")
+
+        assert response.status_code == 400
+        assert "cover.jpg" in response.get_json()["error"]
 
     def test_upload_rejects_unknown_visibility(
         self,

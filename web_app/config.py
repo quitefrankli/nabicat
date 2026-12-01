@@ -457,6 +457,8 @@ class LoftConfig:
     gallery_thumb_quality: int = 75
     gallery_thumb_dirname: str = "thumbs"
     gallery_video_poster_time_s: float = 1.0
+    # Raw posts may ship an optional cover image at the root of their folder.
+    raw_post_cover_filenames: tuple[str, ...] = ("cover.webp", "cover.png", "cover.jpg", "cover.jpeg")
     gallery_video_poster_timeout_s: int = 30
     max_image_pixels: int = 120_000_000
     gallery_image_max_batch_pixels: int = 1_200_000_000

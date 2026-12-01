@@ -57,14 +57,6 @@
     box-shadow: var(--hw-shadow-md);
     transform: rotate(-0.6deg);
 }
-.loft-sidebar h5 {
-    font-family: 'Playfair Display', serif;
-    font-style: italic;
-    color: var(--hw-forest);
-}
-.loft-sidebar h5 .bi {
-    color: var(--hw-coral);
-}
 
 .tree-project {
     cursor: pointer;
@@ -136,10 +128,6 @@
     font-size: clamp(2.2rem, 6vw, 3.25rem);
     color: var(--hw-forest);
     margin: 0;
-}
-.loft-landing-hero p {
-    color: var(--hw-text-secondary);
-    margin: 0.25rem 0 0;
 }
 .loft-card-grid {
     display: grid;

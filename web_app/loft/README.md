@@ -15,7 +15,10 @@ Every post has an entry in the shared `loft/meta.json` with:
 - `title`
 - `date`
 
-- Raw posts: an uploaded `index.html` (plus assets) in the post directory.
+- Raw posts: an uploaded `index.html` (plus assets) in the post directory. An
+  optional `cover.webp`/`.png`/`.jpg` at the folder root is thumbnailed to
+  `thumbs/cover.<ext>.webp` on upload and recorded as the post's `cover` for its
+  landing card; an undecodable cover rejects the upload.
 - Gallery posts: description and ordered media `items` in the post's
   `template-data` entry in `meta.json`; display-size WebP images and MP4 videos
   in the post directory.

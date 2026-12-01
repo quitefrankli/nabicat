@@ -505,6 +505,12 @@ def upload_post():
         _audit_failure("invalid_zip", error=error)
         return jsonify({"error": "Invalid zip data"}), 400
 
+    try:
+        cover = data_interface.make_raw_post_cover(project, post_name)
+    except APIError as error:
+        _audit_failure(error.reason, error=error)
+        return jsonify({"error": str(error)}), 400
+
     forced_date = request_body.get("date")
     date = forced_date if forced_date else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     data_interface.atomic_delete(post_dir / "meta.json")
@@ -515,6 +521,7 @@ def upload_post():
         actor,
         date,
         visibility,
+        cover,
     )
     log_event(
         "loft",
@@ -523,6 +530,7 @@ def upload_post():
         project=project,
         post=post_name,
         visibility=visibility.value,
+        has_cover=cover is not None,
     )
     return jsonify({"success": True, "message": f"Post {project}/{post_name} uploaded"}), 200
 

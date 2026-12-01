@@ -99,6 +99,9 @@ class PostMeta(BaseModel):
     date: str = ""
     owner: str = ""
     visibility: PostVisibility = PostVisibility.PUBLIC
+    # Post-relative path of a cover thumbnail; raw posts only (galleries use
+    # their items' thumbnails).
+    cover: str | None = None
     template_data: Optional[GalleryTemplateData] = Field(default=None, alias="template-data")
 
     def to_dict(self) -> dict:
@@ -139,6 +142,7 @@ def make_raw_post(
     date: str,
     owner: str,
     visibility: PostVisibility = PostVisibility.PUBLIC,
+    cover: str | None = None,
 ) -> PostMeta:
     return PostMeta(
         type=PostType.RAW,
@@ -146,6 +150,7 @@ def make_raw_post(
         date=date,
         owner=owner,
         visibility=visibility,
+        cover=cover,
     )
 
 
@@ -205,7 +210,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
             type=meta.type,
             date=meta.date,
             owner=meta.owner,
-            cover=next(
+            cover=meta.cover or next(
                 (i.thumb for i in items if i.thumb),
                 next((i.filename for i in items if i.type == "image" and i.filename), None),
             ),
@@ -304,12 +309,30 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         owner: str,
         date: str,
         visibility: PostVisibility = PostVisibility.PUBLIC,
+        cover: str | None = None,
     ) -> None:
         self.write_post_meta(
             project,
             post,
-            make_raw_post(title, date, owner, visibility),
+            make_raw_post(title, date, owner, visibility, cover),
         )
+
+    def make_raw_post_cover(self, project: str, post: str) -> str | None:
+        """Thumbnail the raw post's optional cover image; return its post-relative path."""
+        cfg = ConfigManager().loft
+        post_dir = self._post_dir(project, post)
+        source = next(
+            (post_dir / name for name in cfg.raw_post_cover_filenames if (post_dir / name).is_file()),
+            None,
+        )
+        if source is None:
+            return None
+        thumbnail = self._normalize_gallery_image(
+            source, source.name, max_px=cfg.gallery_thumb_max_px, quality=cfg.gallery_thumb_quality,
+        )
+        cover = f"{cfg.gallery_thumb_dirname}/{source.name}.webp"
+        self.atomic_write(post_dir / cover, data=thumbnail)
+        return cover
 
     def user_can_edit(self, user: Optional[User], project: str, post: str) -> bool:
         if user is None or not getattr(user, "is_authenticated", False):
