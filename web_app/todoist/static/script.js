@@ -282,6 +282,7 @@ function unparentGoal(goalId) {
 
 async function refreshTodoistPage(url, options = {}) {
 	const expandedIds = [...document.querySelectorAll('#app-main-content .accordion-collapse.show')].map(el => el.id);
+	const loadedPages = loadedGoalPages();
 	const response = await fetch(url, options);
 	if (!response.ok) throw new Error('The goal update could not be saved.');
 
@@ -298,11 +299,12 @@ async function refreshTodoistPage(url, options = {}) {
 	document.body.classList.remove('modal-open');
 	document.body.style.removeProperty('padding-right');
 	document.body.style.removeProperty('overflow');
+	initGoalDragAndDrop();
+	await restoreLoadedGoalPages(loadedPages);
 	expandedIds.forEach(id => {
 		const collapse = document.getElementById(id);
 		if (collapse) bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
 	});
-	initGoalDragAndDrop();
 }
 
 document.addEventListener('submit', async event => {
@@ -330,38 +332,52 @@ document.addEventListener('click', async event => {
 	}
 });
 
-// Pagination. The page number lives on the button so a button re-rendered by
-// refreshTodoistPage starts from the first page again.
+// Pagination. The number of extra pages loaded is tracked on #goals-container
+// so refreshTodoistPage can reload them after a mutation re-renders page 0.
 const LOAD_MORE_ENDPOINTS = {
 	summary: '/todoist/api/summary_goals_page',
 	completed: '/todoist/api/completed_goals_page',
 };
 const LOAD_MORE_LABEL = '<i class="bi bi-arrow-down me-2"></i>Load More';
 
-function loadMoreGoals(btn) {
-	const nextPage = Number(btn.dataset.page || 0) + 1;
+function loadedGoalPages() {
+	const container = document.getElementById('goals-container');
+	return container ? Number(container.dataset.loadedPages || 0) : 0;
+}
+
+async function loadMoreGoals(btn) {
+	const container = document.getElementById('goals-container');
+	const nextPage = loadedGoalPages() + 1;
 	btn.disabled = true;
 	btn.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>Loading...';
 
-	fetch(`${LOAD_MORE_ENDPOINTS[btn.dataset.loadMore]}?page=${nextPage}`)
-		.then(response => response.json())
-		.then(data => {
-			const container = document.getElementById('goals-container');
-			container.insertAdjacentHTML('beforeend', data.html);
-			if (btn.dataset.loadMore === 'summary') initGoalDragAndDrop(container);
-			btn.dataset.page = nextPage;
-			if (!data.has_more) {
-				btn.remove();
-			} else {
-				btn.disabled = false;
-				btn.innerHTML = LOAD_MORE_LABEL;
-			}
-		})
-		.catch(error => {
-			console.error('Error loading more goals:', error);
+	try {
+		const response = await fetch(`${LOAD_MORE_ENDPOINTS[btn.dataset.loadMore]}?page=${nextPage}`);
+		const data = await response.json();
+		container.insertAdjacentHTML('beforeend', data.html);
+		if (btn.dataset.loadMore === 'summary') initGoalDragAndDrop(container);
+		container.dataset.loadedPages = nextPage;
+		if (!data.has_more) {
+			btn.remove();
+		} else {
 			btn.disabled = false;
 			btn.innerHTML = LOAD_MORE_LABEL;
-		});
+		}
+	} catch (error) {
+		console.error('Error loading more goals:', error);
+		btn.disabled = false;
+		btn.innerHTML = LOAD_MORE_LABEL;
+	}
+}
+
+async function restoreLoadedGoalPages(pages) {
+	while (loadedGoalPages() < pages) {
+		const btn = document.querySelector('[data-load-more]');
+		if (!btn) return;
+		const before = loadedGoalPages();
+		await loadMoreGoals(btn);
+		if (loadedGoalPages() === before) return; // load failed
+	}
 }
 
 // Initialize pagination based on which page we're on

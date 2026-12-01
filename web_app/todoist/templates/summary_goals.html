@@ -154,13 +154,22 @@
                 </div>
                 {% if goal.children %}
                 <div class="alert alert-danger goal-danger-note">
-                    <i class="bi bi-exclamation-triangle me-1"></i>This will also delete {{ goal.children|length }} subgoal(s).
+                    <i class="bi bi-exclamation-triangle me-1"></i>This goal has {{ goal.children|length }} subgoal(s). Delete them too?
                 </div>
                 {% endif %}
                 <div class="d-grid gap-2">
+                    {% if goal.children %}
+                    <a href="{{ url_for('.goals.delete_goal', goal_id=goal.id) }}" class="btn btn-danger" data-async-mutation>
+                        <i class="bi bi-trash me-1"></i>Delete Goal and Subgoals
+                    </a>
+                    <a href="{{ url_for('.goals.delete_goal', goal_id=goal.id, keep_children=1) }}" class="btn btn-outline-danger" data-async-mutation>
+                        <i class="bi bi-trash me-1"></i>Delete Goal, Keep Subgoals
+                    </a>
+                    {% else %}
                     <a href="{{ url_for('.goals.delete_goal', goal_id=goal.id) }}" class="btn btn-danger" data-async-mutation>
                         <i class="bi bi-trash me-1"></i>Delete Goal Permanently
                     </a>
+                    {% endif %}
                     <a href="{{ url_for('.goals.fail_goal', goal_id=goal.id) }}" class="btn btn-warning" data-async-mutation>
                         <i class="bi bi-x-octagon me-1"></i>Mark as Failed
                     </a>

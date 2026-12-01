@@ -241,6 +241,32 @@ class TestGoalReparenting:
         assert parent.children == [2]
 
 
+    @pytest.mark.parametrize('keep_children', [True, False])
+    def test_delete_goal_keeps_or_deletes_subgoals(self, keep_children):
+        from web_app.todoist.goals import delete_goal_in_tree
+
+        root = Goal(id=1, name='Root', state=GoalState.ACTIVE,
+                    last_modified=datetime(2026, 1, 1), children=[2])
+        goal = Goal(id=2, name='Goal', state=GoalState.ACTIVE,
+                    last_modified=datetime(2026, 1, 1), parent=1, children=[3])
+        child = Goal(id=3, name='Child', state=GoalState.ACTIVE,
+                     last_modified=datetime(2026, 1, 1), parent=2, children=[4])
+        grandchild = Goal(id=4, name='Grandchild', state=GoalState.ACTIVE,
+                          last_modified=datetime(2026, 1, 1), parent=3)
+        tld = Goals(goals={1: root, 2: goal, 3: child, 4: grandchild})
+
+        delete_goal_in_tree(tld, 2, keep_children)
+
+        if keep_children:
+            assert set(tld.goals) == {1, 3, 4}
+            assert root.children == [3]
+            assert child.parent == 1
+            assert child.children == [4]
+        else:
+            assert set(tld.goals) == {1}
+            assert root.children == []
+
+
 def test_goal_creation_dates_are_independent_per_instance():
     """Regression guard: the datetime default must be evaluated per-instance
     (default_factory), not once at import — otherwise every Goal would share the

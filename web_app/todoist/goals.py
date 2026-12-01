@@ -67,6 +67,27 @@ def reparent_goal_in_tree(tld: Goals, goal_id: int, parent_id: Optional[int]) ->
 
     return changed
 
+def delete_goal_in_tree(tld: Goals, goal_id: int, keep_children: bool) -> None:
+    """Delete a goal. Its children are either deleted recursively or moved up to its parent."""
+    goal = tld.goals[goal_id]
+    if keep_children:
+        for child_id in list(goal.children):
+            reparent_goal_in_tree(tld, child_id, goal.parent)
+
+    if goal.parent is not None and goal.parent in tld.goals:
+        parent = tld.goals[goal.parent]
+        if goal_id in parent.children:
+            parent.children.remove(goal_id)
+
+    def delete_descendants(gid):
+        if gid not in tld.goals:
+            return
+        for child_id in list(tld.goals[gid].children):
+            delete_descendants(child_id)
+        tld.goals.pop(gid)
+
+    delete_descendants(goal_id)
+
 @goals.route('/new', methods=["POST"])
 @limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def new_goal():
@@ -214,24 +235,9 @@ def delete_goal():
     req_data = request.args
 
     goal_id = int(req_data['goal_id'])
+    keep_children = req_data.get('keep_children') == '1'
     with DataInterface().edit_goals(cur_user()) as tld:
-        goal = tld.goals[goal_id]
+        delete_goal_in_tree(tld, goal_id, keep_children)
 
-        # Remove from parent's children list
-        if goal.parent is not None and goal.parent in tld.goals:
-            parent = tld.goals[goal.parent]
-            if goal_id in parent.children:
-                parent.children.remove(goal_id)
-
-        # Recursively delete all descendants
-        def delete_descendants(gid):
-            if gid not in tld.goals:
-                return
-            for child_id in list(tld.goals[gid].children):
-                delete_descendants(child_id)
-            tld.goals.pop(gid)
-
-        delete_descendants(goal_id)
-
-    log_event("todoist", "todoist.goal_deleted", goal_id=goal_id)
+    log_event("todoist", "todoist.goal_deleted", goal_id=goal_id, keep_children=keep_children)
     return _default_redirect()
