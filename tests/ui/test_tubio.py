@@ -680,6 +680,39 @@ def test_playlist_handoff_is_immediate_and_uses_exact_queue_entry(tubio_player_p
     }
 
 
+def test_track_play_starts_playlist_from_that_track_then_shuffles_rest(tubio_player_page):
+    result = tubio_player_page.evaluate(
+        """
+        async () => {
+            const audio = document.getElementById('tubio-audio');
+            audio._duration = 30;
+            audio.play = () => {
+                audio._playCalls.push(audio.dataset.trackKey);
+                audio._paused = false;
+                audio.dispatchEvent(new Event('playing'));
+                return Promise.resolve();
+            };
+
+            window.Tubio.player.handleAction('toggle-shuffle');
+            window.Tubio.player.handleAction(
+                'toggle-track',
+                document.querySelector('[data-track-key="mix-1"]')
+            );
+            audio._paused = true;
+            audio.dispatchEvent(new Event('ended'));
+            await Promise.resolve();
+
+            return {
+                calls: audio._playCalls,
+                currentCrc: window.Tubio.player.state().currentCrc
+            };
+        }
+        """
+    )
+
+    assert result == {"calls": ["mix-1", "mix-0"], "currentCrc": "101"}
+
+
 def test_regular_playlist_converts_and_prefetches_next_track(tubio_player_page):
     result = tubio_player_page.evaluate(
         """

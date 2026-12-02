@@ -323,22 +323,20 @@
     }
 
     function toggleTrack(reference) {
-        exitSurpriseMode();
         const item = resolveTrackItem(reference);
         if (!item) return Promise.resolve(false);
-        const loaded = audioForCrc(item.dataset.audioCrc);
-        if (loaded && !loaded.paused) {
-            if (
-                playerState.current.key === item.dataset.trackKey
-                && !playerState.pending
-            ) {
+        if (
+            playerState.current.key === item.dataset.trackKey
+            && !playerState.pending
+        ) {
+            const loaded = audioForCrc(item.dataset.audioCrc);
+            if (loaded && !loaded.paused) {
                 pausePlayback();
                 return Promise.resolve(true);
             }
-            pausePlayback();
+            return resumePlayback();
         }
-        playerState.queue.name = item.dataset.playlist || '';
-        return requestPlayback(item);
+        return startPlaylist(item.dataset.playlist, item.dataset.trackKey);
     }
 
     function shuffle(values) {
@@ -386,7 +384,7 @@
         prefetchNextTrack();
     }
 
-    function startPlaylist(playlistName) {
+    function startPlaylist(playlistName, firstKey = null) {
         exitSurpriseMode();
         const accordion = Array.from(document.querySelectorAll(
             '.playlist-accordion[data-playlist-name][data-playlist-kind="regular"]'
@@ -401,16 +399,23 @@
         const audio = audioElement();
         if (audio && !audio.paused) pausePlayback();
         resetTrackButtons();
-        playerState.queue.keys = items.map(item => item.dataset.trackKey);
+        const keys = items.map(item => item.dataset.trackKey);
+        const firstIndex = Math.max(keys.indexOf(firstKey), 0);
         if (playerState.shuffle) {
-            playerState.queue.keys = shuffle(playerState.queue.keys);
+            const rest = keys.filter((_, index) => index !== firstIndex);
+            playerState.queue.keys = firstKey
+                ? [keys[firstIndex], ...shuffle(rest)]
+                : shuffle(keys);
+            playerState.queue.index = 0;
+        } else {
+            playerState.queue.keys = keys;
+            playerState.queue.index = firstIndex;
         }
-        playerState.queue.index = 0;
         playerState.queue.active = true;
         playerState.queue.name = playlistName;
         resetPlaylistButtons();
         notify(`Starting ${items.length} songs in “${playlistName}”`, 'success');
-        return playQueueEntry(0);
+        return playQueueEntry(playerState.queue.index);
     }
 
     function finishPlaylist() {
@@ -1476,8 +1481,6 @@
             : element?.closest?.('.playlist-panel');
         switch (action) {
             case 'toggle-track':
-                playerState.queue.active = false;
-                resetPlaylistButtons();
                 return toggleTrack(track);
             case 'toggle-playlist':
                 return togglePlaylist(panel?.dataset.playlistName);
