@@ -1,6 +1,6 @@
 # Loft
 
-Filesystem-backed publishing for gallery and raw HTML posts under `/loft`.
+Filesystem-backed publishing for gallery and raw HTML posts under `/loft`. Behaviour (visibility, ownership, quotas, uploads, landing page, viewer) is specified in `openspec/specs/loft-posts/spec.md`.
 
 ## Storage
 
@@ -8,56 +8,12 @@ Posts live at:
 
 `~/.nabicat/data/loft/projects/<project>/<post>/`
 
-Every post has an entry in the shared `loft/meta.json` with:
+Every post has an entry in the shared `loft/meta.json` with `type` (`gallery` or `raw`), `owner`, `visibility`, `title`, `date`, and for raw posts an optional `cover`.
 
-- `type`: `gallery` or `raw`
-- `owner`: username
-- `title`
-- `date`
-
-- Raw posts: an uploaded `index.html` (plus assets) in the post directory. An
-  optional `cover.webp`/`.png`/`.jpg` at the folder root is thumbnailed to
-  `thumbs/cover.<ext>.webp` on upload and recorded as the post's `cover` for its
-  landing card; an undecodable cover rejects the upload.
-- Gallery posts: description and ordered media `items` in the post's
-  `template-data` entry in `meta.json`; display-size WebP images and MP4 videos
-  in the post directory.
-- Gallery thumbnails: `thumbs/<filename>.webp`, recorded as the item's `thumb`.
-  Images are downscaled; videos get a poster frame. Landing covers, gallery
-  tiles and edit tiles use the thumbnail, the viewer uses the full file. Items
-  without `thumb` (uploaded before thumbnails existed) fall back to the full file.
-
-`DataInterface.get_post_content` renders gallery posts on every view. Renderer and style changes therefore propagate to existing posts without resaving them.
-
-Pydantic field aliases preserve the on-disk format; for example, `PostMeta.template_data` serializes as `template-data`.
-
-## Authorization and quotas
-
-- A post owner or an admin may edit and delete it.
-- Legacy posts without an `owner` are admin-only.
-- Per-user quotas are configured by `loft_non_admin_quota_bytes` and `loft_admin_quota_bytes`.
-- Display images and thumbnails are sized by `gallery_display_max_px` and `gallery_thumb_max_px`; thumbnails count towards the quota.
-
-## Concurrent metadata writes
-
-Gunicorn workers are separate processes. All read-modify-write operations on Loft metadata must use `DataInterface.edit_meta`, which wraps the shared `edit_model` path lock.
-
-- Use load/get methods only for read-only operations.
-- Do not use bare save methods for read-modify-write.
-- Do not nest `edit_meta` calls for the same file. A nested edit reloads from disk and cannot see the outer block's uncommitted changes; mutate the yielded model directly.
-- Complete uploads, image processing, and thumbnail generation before entering the edit block. Never hold the distributed lock across slow I/O.
-- A clean edit saves only when serialized data changed. Exceptions discard the mutation.
-
-## Gallery loading
-
-Do not render every real image URL directly into gallery HTML. Follow the established lazy-loading pattern:
-
-- Render a tiny placeholder in `src`.
-- Put the real URL in a data attribute.
-- Load visible images with `IntersectionObserver`.
-- Serialize requests with a small stagger.
-- Retry failed loads with a cache-busting query parameter.
-- Define stagger and retry constants on `ConfigManager`.
+- Raw posts: the uploaded `index.html` and assets in the post directory; the cover thumbnail is written to `thumbs/cover.<ext>.webp`.
+- Gallery posts: description and ordered media `items` in the post's `template-data` entry; display-size WebP images and MP4 videos in the post directory; thumbnails at `thumbs/<filename>.webp`, recorded as the item's `thumb`.
+- Quota and size limits are on `LoftConfig`.
+- Metadata writes use `DataInterface.edit_meta`.
 
 ## UI
 
@@ -65,9 +21,5 @@ Loft uses a "scrapbook" look on top of the Honeydew tokens: dotted paper
 background (`.loft-page`), a lined index-card sidebar, and polaroid cards and
 gallery tiles with slight tilts and masking tape.
 
-- The landing page lists every visible post newest-first as cards, built from
-  `PostSummary` (title, type, cover image, item count) via `get_posts_by_project`.
-- Gallery media opens in the shared viewer in `loft.js` (previous/next, arrow
-  keys, swipe, counter; the browser back button closes it).
-- Cover images on the landing page use the same lazy loader as gallery feeds:
-  the container carries `data-gallery-loader` and the stagger/retry data attributes.
+- The gallery viewer is in `loft.js`.
+- Landing covers use the same lazy loader as gallery feeds: the container carries `data-gallery-loader` and the stagger/retry data attributes.

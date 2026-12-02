@@ -40,6 +40,8 @@
 
 * Before changing UI/UX, read and follow the general instructions in `UIUX.md` as well as the relevant subapp's `README.md`.
 
+* Required behaviour is specified in `openspec/specs/<capability>/spec.md`. Before changing behaviour that a spec covers, read it; keep it true by updating it through an OpenSpec change. Subapp READMEs and `UIUX.md` hold implementation guidance only and must not repeat what a spec states.
+
 * start every new session with "AGENTS.md read!"
 
 ## Concurrency & multi-worker (Redis)

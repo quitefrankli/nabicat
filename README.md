@@ -103,15 +103,9 @@ templated oneshot service for scheduled jobs:
 * `meridian.service` — the Meridian LLM proxy used by LLM-backed app features
 * `nabicat-scheduled-job@.service` — runs one host-local job under the app user
 
-Three persistent timers invoke that template in the server's local timezone:
-
-* `nabicat-backup.timer` — weekly backup, Sunday at 00:00
-* `nabicat-cookie-keepalive.timer` — YouTube cookie keepalive, daily at 04:00
-* `nabicat-download-health-check.timer` — Tubio download check, daily at 04:10
-
-The scheduled service takes the same deployment lock as `update_server.sh`, so
-a due job waits for an in-progress deployment rather than running against a
-changing checkout.
+The `nabicat-backup`, `nabicat-cookie-keepalive` and
+`nabicat-download-health-check` timers invoke that template; their schedules and
+locking are specified in `openspec/specs/scheduled-jobs/spec.md`.
 
 ```bash
 sudo systemctl status nabicat meridian
@@ -124,13 +118,12 @@ sudo systemctl start nabicat-scheduled-job@backup.service
 ### One-off maintenance jobs
 
 Data backfills and similar one-off fixes run through the admin API rather than
-over SSH. Only jobs registered in `web_app/maintenance.py` can run; each lives
-in the subapp it changes, must be safe to re-run, and defaults to a dry run.
+over SSH (see `openspec/specs/maintenance-jobs/spec.md`).
 
 ```bash
-python scripts/api_helper.py maintenance                      # list jobs
-python scripts/api_helper.py maintenance <job>                # dry run
-python scripts/api_helper.py maintenance <job> --apply        # make changes
+uv run --locked api-helper maintenance                  # list jobs
+uv run --locked api-helper maintenance <job>            # dry run
+uv run --locked api-helper maintenance <job> --apply    # make changes
 ```
 
 ### Logs
@@ -162,17 +155,14 @@ to bring down the server
 
 ## Updating Server
 
-Push changes to `main`; CI deploys after tests pass. Superseded commits are skipped and deployments run one at a time. Alternatively:
+Push changes to `main`; CI deploys after tests pass. To deploy the tip of `main`
+without waiting for tests, push a `deploy-now/<name>` tag on it. Alternatively:
 
 * Run `uv run --locked api-helper update` from the development checkout.
 * Run `bash update_server.sh` from the production checkout on the server.
 
-Tags do not trigger deployments. The homepage displays the nearest ancestor Git tag, falling back to the commit SHA when no tag is reachable. Static asset cache keys always use the deployed commit.
-
-The scheduled `Update yt-dlp` GitHub Actions workflow checks PyPI daily and can
-also be run manually. It validates the updater before committing a newer stable
-yt-dlp requirement and lockfile to `main`. Deploy the update through one of the
-paths above.
+Deployment rules, verification, rollback, version display and the daily
+`Update yt-dlp` workflow are specified in `openspec/specs/deployment/spec.md`.
 
 ## Renewing Cert
 
