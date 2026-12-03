@@ -232,6 +232,46 @@ body {
   color: var(--hw-text-muted, #8A9A8A);
 }
 
+/* Offline storage row; shown only when the browser can save tracks. */
+.sidebar-offline {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid rgba(135, 168, 120, 0.2);
+  font-size: 0.8rem;
+  color: var(--hw-text-muted, #8A9A8A);
+}
+
+.tubio-offline-supported .sidebar-offline {
+  display: flex;
+}
+
+.sidebar-offline-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-offline-clear {
+  flex-shrink: 0;
+  min-height: 40px;
+  min-width: 40px;
+}
+
+.track-offline-marker {
+  display: none;
+  flex-shrink: 0;
+  margin-right: 0.75rem;
+  color: var(--hw-sage, #87A878);
+}
+
+.tubio-offline-supported .playlist-track.track-offline .track-offline-marker {
+  display: inline-block;
+}
+
 .sidebar-new-playlist {
   margin-top: 0.5rem;
   border-top: 1px dashed rgba(135, 168, 120, 0.3);

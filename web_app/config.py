@@ -830,7 +830,7 @@ class ConfigManager:
         self.rate_limited_retry_after_s = 2
         self.cache_max_age = 606461 # Default cache max age (1 week) in seconds, can be overridden by environment variable
         self.cache_browser_max_size_bytes = 10 * 1024 * 1024 * 1024
-        self.cache_service_worker_version = "v2"
+        self.cache_service_worker_version = "v3"
         self.cache_service_worker_prefix = "nabicat-cache-"
         self.cache_versioned_static_path_prefixes = (
             "/static/",
@@ -848,11 +848,16 @@ class ConfigManager:
             "/tubio/static/",
         )
         self.cache_public_media_path_prefixes = (
-            "/tubio/audio/",
             "/tubio/thumbnail/",
+        )
+        # Audio is cached only when the page asks the worker to save it, so
+        # the storage budget is enforced; ranged playback is served from it.
+        self.cache_offline_audio_path_prefixes = (
+            "/tubio/audio/",
         )
         self.cache_service_worker_ready_timeout_ms = 5000
         self.cache_service_worker_message_timeout_ms = 5000
+        self.cache_service_worker_save_timeout_ms = 120000
         self.cache_public_media_endpoints = frozenset({
             "tubio.serve_audio",
             "tubio.serve_thumbnail",

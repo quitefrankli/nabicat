@@ -30,6 +30,14 @@
     const reportError = (scope, error, context = {}) => {
         api()?.reportError?.(scope, error, context);
     };
+    const isPlayableNow = item => Tubio.offline?.isPlayable(item) !== false;
+    const notifySkippedOffline = count => {
+        if (!count) return;
+        notify(
+            `Skipped ${count} track${count === 1 ? '' : 's'} not available offline`,
+            'info',
+        );
+    };
 
     function audioElement() {
         return document.getElementById('tubio-audio');
@@ -215,6 +223,7 @@
         updateMediaPlaybackState('playing');
         updateMediaPosition();
         prefetchNextTrack();
+        Tubio.offline?.save(item);
         if (document.visibilityState === 'visible') {
             item.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
@@ -253,6 +262,10 @@
     ) {
         const item = resolveTrackItem(reference);
         if (!item) return Promise.resolve(false);
+        if (!isPlayableNow(item)) {
+            notify('This track is not available offline', 'info');
+            return Promise.resolve(false);
+        }
         const attempt = {
             attemptId: ++playerState.attemptSequence,
             trackKey: item.dataset.trackKey,
@@ -396,6 +409,10 @@
             notify(accordion ? 'No songs in this playlist' : 'Playlist not found', 'info');
             return Promise.resolve(false);
         }
+        if (!items.some(isPlayableNow)) {
+            notify('No tracks in this playlist are available offline', 'info');
+            return Promise.resolve(false);
+        }
         const audio = audioElement();
         if (audio && !audio.paused) pausePlayback();
         resetTrackButtons();
@@ -435,9 +452,11 @@
         }
         let index = startIndex;
         let checked = 0;
+        let skipped = 0;
         while (checked < playerState.queue.keys.length) {
             if (index >= playerState.queue.keys.length) {
                 if (playerState.loop !== 'playlist') {
+                    notifySkippedOffline(skipped);
                     finishPlaylist();
                     return Promise.resolve(false);
                 }
@@ -447,15 +466,18 @@
                 index = 0;
             }
             const item = resolveTrackItem(playerState.queue.keys[index]);
-            if (item) {
+            if (item && isPlayableNow(item)) {
+                notifySkippedOffline(skipped);
                 return requestPlayback(item, {
                     playlistIndex: index,
                     surpriseIndex: null,
                 });
             }
+            if (item) skipped += 1;
             index += 1;
             checked += 1;
         }
+        notifySkippedOffline(skipped);
         finishPlaylist();
         return Promise.resolve(false);
     }
@@ -763,9 +785,15 @@
         const surprise = playerState.surprise;
         if (!surprise.mode || !surprise.payload) return false;
         const pendingIndex = playerState.pending?.surpriseIndex;
-        const nextIndex = Number.isInteger(pendingIndex)
+        let nextIndex = Number.isInteger(pendingIndex)
             ? pendingIndex + 1
             : surprise.index + 1;
+        const items = surpriseItems();
+        const requestedIndex = nextIndex;
+        while (nextIndex < items.length && !isPlayableNow(items[nextIndex])) {
+            nextIndex += 1;
+        }
+        notifySkippedOffline(nextIndex - requestedIndex);
         if (nextIndex >= surpriseCrcs().length && !surprise.exhausted) {
             setSurpriseStatus('Loading next track…');
             await fillSurpriseBuffer();

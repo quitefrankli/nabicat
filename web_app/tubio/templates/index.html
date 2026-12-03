@@ -3,6 +3,31 @@
 {% set active = 'Home' %}
 
 {% block actions_modal %}
+<!-- Clear Offline Tracks Modal -->
+<div class="modal fade" id="clearOfflineModal" tabindex="-1" aria-labelledby="clearOfflineModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 tubio-modal-content">
+            <div class="modal-header text-white tubio-modal-header-sage">
+                <h1 class="modal-title fs-5 d-flex align-items-center" id="clearOfflineModalLabel">
+                    <i class="bi bi-cloud-slash me-2"></i>Remove Saved Tracks
+                </h1>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                Remove all tracks saved for offline playback from this device? They will be saved again the next time they play online.
+            </div>
+            <div class="modal-footer border-0 tubio-modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+                    <i class="bi bi-x-circle me-1"></i>Cancel
+                </button>
+                <button type="button" class="btn btn-danger" id="clear-offline-confirm" data-tubio-action="clear-offline">
+                    <i class="bi bi-trash me-1"></i>Remove
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Upload Audio Modal -->
 <div class="modal fade" id="uploadAudioModal" tabindex="-1" aria-labelledby="uploadAudioModalLabel" aria-hidden="true">
     <div class="modal-dialog">

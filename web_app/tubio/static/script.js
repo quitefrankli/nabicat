@@ -4,6 +4,7 @@
     const Tubio = window.Tubio = window.Tubio || {};
     const api = () => Tubio.api;
     const player = () => Tubio.player;
+    const offline = () => Tubio.offline;
     let suggestionSequence = 0;
     let suggestionTimer = null;
 
@@ -185,6 +186,7 @@
         decorate(container);
         initializeSidebar(selected, { collapsed: Boolean(wasCollapsed) });
         player()?.reconcileDom();
+        offline()?.render();
     }
 
     function renderSearchError(message) {
@@ -444,6 +446,7 @@
         button.textContent = 'Syncing…';
         try {
             const payload = await api().post(`/tubio/resync/${track.dataset.audioCrc}`);
+            offline()?.forget(track.dataset.audioSrc);
             replaceLibrary(payload.library_html);
             notify(payload.message, 'success');
         } catch (error) {
@@ -463,6 +466,7 @@
                 `/tubio/delete_audio/${track.dataset.audioCrc}`
             );
             player()?.handleAction('forget-track', track);
+            offline()?.forget(track.dataset.audioSrc);
             replaceLibrary(payload.library_html);
             notify('Track removed', 'success');
         } catch (error) {
@@ -510,6 +514,9 @@
                 if (track) resyncTrack(track, element); return true;
             case 'remove-track':
                 if (track) removeTrack(track, element); return true;
+            case 'clear-offline':
+                bootstrap.Modal.getInstance(element.closest('.modal'))?.hide();
+                offline()?.clearAll(); return true;
             default:
                 return false;
         }

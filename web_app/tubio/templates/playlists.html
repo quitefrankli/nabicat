@@ -33,6 +33,16 @@
                 </div>
             </button>
         </div>
+        <div class="sidebar-offline">
+            <div class="sidebar-offline-text">
+                <i class="bi bi-cloud-check me-1" aria-hidden="true"></i>Offline
+                <span id="tubio-offline-usage"></span>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary sidebar-offline-clear"
+                    data-bs-toggle="modal" data-bs-target="#clearOfflineModal">
+                Clear
+            </button>
+        </div>
     </aside>
     <main class="tubio-main">
         {% for playlist_name, playlist_data in playlists %}

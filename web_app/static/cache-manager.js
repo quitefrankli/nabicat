@@ -12,6 +12,8 @@ class CacheManager {
         this.cachePrefix = config.cachePrefix || '';
         this.readyTimeoutMs = Number(config.serviceWorkerReadyTimeoutMs) || 5000;
         this.messageTimeoutMs = Number(config.serviceWorkerMessageTimeoutMs) || 5000;
+        this.saveTimeoutMs = Number(config.serviceWorkerSaveTimeoutMs) || this.messageTimeoutMs;
+        this.persistRequested = false;
     }
 
     /**
@@ -123,6 +125,42 @@ class CacheManager {
     }
 
     /**
+     * Save a whole audio file for offline playback, within the cache budget.
+     * @returns {Promise<{saved: boolean, reason: string}>}
+     */
+    async saveAudio(url) {
+        if (!this.isAvailable()) return { saved: false, reason: 'unavailable' };
+
+        const result = await this.sendMessage(
+            { action: 'saveAudio', url, maxBytes: this.MAX_CACHE_SIZE },
+            new MessageChannel(),
+            this.saveTimeoutMs,
+        );
+        if (result.saved && !this.persistRequested && navigator.storage?.persist) {
+            this.persistRequested = true;
+            navigator.storage.persist().catch(() => {});
+        }
+        return result;
+    }
+
+    /**
+     * List saved audio paths and the bytes they use.
+     * @returns {Promise<{paths: string[], usage: number}>}
+     */
+    async savedAudio() {
+        if (!this.isAvailable()) return { paths: [], usage: 0 };
+        return this.sendMessage({ action: 'listSavedAudio' }, new MessageChannel());
+    }
+
+    /**
+     * Remove every saved audio file, keeping other cached resources.
+     */
+    async clearSavedAudio() {
+        if (!this.isAvailable()) return;
+        return this.sendMessage({ action: 'clearSavedAudio' }, new MessageChannel());
+    }
+
+    /**
      * Get cache size information
      */
     async getCacheInfo() {
@@ -144,7 +182,7 @@ class CacheManager {
     /**
      * Send message to service worker
      */
-    sendMessage(message, channel) {
+    sendMessage(message, channel, timeoutMs = this.messageTimeoutMs) {
         return new Promise((resolve, reject) => {
             channel.port1.onmessage = (event) => {
                 window.clearTimeout(timeout);
@@ -158,7 +196,7 @@ class CacheManager {
             const worker = navigator.serviceWorker.controller || this.swRegistration?.active;
             const timeout = window.setTimeout(() => {
                 reject(new Error('Service worker did not respond'));
-            }, this.messageTimeoutMs);
+            }, timeoutMs);
 
             if (worker) {
                 worker.postMessage(message, [channel.port2]);

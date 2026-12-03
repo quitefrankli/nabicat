@@ -26,6 +26,7 @@ def inject_app_name():
         cache_service_worker_prefix=config.cache_service_worker_prefix,
         cache_service_worker_ready_timeout_ms=config.cache_service_worker_ready_timeout_ms,
         cache_service_worker_message_timeout_ms=config.cache_service_worker_message_timeout_ms,
+        cache_service_worker_save_timeout_ms=config.cache_service_worker_save_timeout_ms,
     )
 
 log = logging.getLogger('werkzeug')
@@ -194,6 +195,9 @@ def service_worker():
     ).replace(
         '__NABICAT_PUBLIC_MEDIA_PATH_PREFIXES__',
         json.dumps(config.cache_public_media_path_prefixes),
+    ).replace(
+        '__NABICAT_OFFLINE_AUDIO_PATH_PREFIXES__',
+        json.dumps(config.cache_offline_audio_path_prefixes),
     )
     response = Response(source, mimetype='application/javascript')
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'

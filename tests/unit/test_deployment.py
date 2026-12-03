@@ -76,9 +76,12 @@ def test_local_apps_share_build_version_and_static_cache(client):
     import web_app.__main__
     from web_app.app import _add_static_version, STATIC_VERSION
 
+    worker_source = client.get("/service-worker.js").text
+    assert "__NABICAT_" not in worker_source
+    assert '"/tubio/audio/"' in worker_source
     for app_id in ("sentinel",):
         assert app_id in web_app.__main__.app.blueprints
-        assert f'"/{app_id}/static/"' in client.get("/service-worker.js").text
+        assert f'"/{app_id}/static/"' in worker_source
         values = {}
         _add_static_version(f"{app_id}.static", values)
         assert values == {"v": STATIC_VERSION}
