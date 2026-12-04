@@ -640,6 +640,8 @@ class ConfigManager:
         self.session_cookie_name = "session"
         self.debug_session_cookie_name = "session_debug"
         self.site_url = getenv("SITE_URL") or "https://nabicat.site"
+        # URL prefix of the INfer external app (a separate package, see AGENTS.md).
+        self.infer_url_prefix = "/infer"
         self.redis_url = getenv("REDIS_URL") or "redis://127.0.0.1:6379/0"
         self.redis_readiness_timeout_s = 5.0
         self.redis_readiness_poll_s = 0.1

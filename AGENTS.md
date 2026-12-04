@@ -38,6 +38,12 @@
     - CSS and JS must live in the subapp's static/ folder (e.g. `metrics/static/style.css`), never inline in HTML templates
     - Link them via `{% block scripts %}` using `url_for('.static', filename='...')`
 
+* External apps (web apps in their own repositories, installed as locked git dependencies; currently INfer at `/infer`):
+    - The package exports a Flask `Blueprint` (e.g. `infer.web:blueprint`) with no `url_prefix`; nabicat imports it in `blueprint_registration.py` and registers it under a prefix defined in `ConfigManager`.
+    - The package owns its UI and never imports from `web_app` or extends nabicat templates. It builds every internal URL with `url_for` so it works under any prefix, keeps Jinja templates (if any) under `templates/<package>/`, depends on a loose `flask>=3.1` range, and has no state-changing routes (it cannot meet the logging rules above).
+    - Private repos are fetched over https. Locally your `gh` git credentials are used; CI steps and the server scripts pass `PRIVATE_DEPS_TOKEN` (an Actions secret / the server's `.env`) to git via `GIT_CONFIG_*` env vars on `uv sync`/`uv lock` only. Never put the token anywhere else.
+    - To ship a new version of an external app: `uv lock --upgrade-package <package>`, commit `uv.lock`, then deploy as usual. Pushes to the app's own repo never reach production by themselves.
+
 * Before changing UI/UX, read and follow the general instructions in `UIUX.md` as well as the relevant subapp's `README.md`.
 
 * Required behaviour is specified in `openspec/specs/<capability>/spec.md`. Before changing behaviour that a spec covers, read it; keep it true by updating it through an OpenSpec change. Subapp READMEs and `UIUX.md` hold implementation guidance only and must not repeat what a spec states.

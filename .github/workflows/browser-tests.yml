@@ -21,6 +21,10 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.PRIVATE_DEPS_TOKEN }}@github.com/quitefrankli/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/quitefrankli/
         run: uv sync --locked
 
       - name: Install Chromium

@@ -24,8 +24,21 @@ deploy_error() {
     write_deploy_log ERROR "$message"
 }
 
+# Private git dependencies (external apps) are fetched with a read-only token
+# from .env, passed to git through the environment so it is never persisted.
+# Defined here rather than in a shared script so rollback still works after
+# `git reset --hard` to a commit that predates such a script.
 install_runtime_requirements() {
-    uv sync --locked --no-dev --managed-python
+    local token
+    token=$(sed -nE 's/^(export[[:space:]]+)?PRIVATE_DEPS_TOKEN=//p' "${PROJECT_DIR}/.env" 2>/dev/null | tail -n 1 | tr -d "\"'")
+    if [[ -z "$token" ]]; then
+        deploy_error "PRIVATE_DEPS_TOKEN is missing from ${PROJECT_DIR}/.env"
+        return 1
+    fi
+    GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0="url.https://x-access-token:${token}@github.com/quitefrankli/.insteadOf" \
+        GIT_CONFIG_VALUE_0="https://github.com/quitefrankli/" \
+        uv sync --locked --no-dev --managed-python
 }
 
 LOCK_PATH=$("$PYTHON_BIN" -c 'from web_app.config import ConfigManager; print(ConfigManager().deployment_lock_path)')

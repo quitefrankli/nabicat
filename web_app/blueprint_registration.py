@@ -22,6 +22,7 @@ def register_all_blueprints(app):
     from web_app.simulations import simulations_api
     from web_app.oauth import oauth_api
     from web_app.todoist.api import actions_api
+    from infer.web import blueprint as infer_blueprint
 
     blueprints = [
         qread_api,
@@ -45,6 +46,9 @@ def register_all_blueprints(app):
 
     for blueprint in blueprints:
         app.register_blueprint(blueprint)
+
+    # External apps own their UI and choose no prefix themselves.
+    app.register_blueprint(infer_blueprint, url_prefix=ConfigManager().infer_url_prefix)
 
 
 def register_app_name(blueprint, name: str) -> None:

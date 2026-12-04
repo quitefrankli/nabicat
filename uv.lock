@@ -449,6 +449,14 @@ wheels = [
 ]
 
 [[package]]
+name = "infer"
+version = "0.1.0"
+source = { git = "https://github.com/quitefrankli/infer#9b245c7dc7d54ef7e9e3c9ac68a5c54e40a9b157" }
+dependencies = [
+    { name = "flask" },
+]
+
+[[package]]
 name = "iniconfig"
 version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -578,6 +586,7 @@ dependencies = [
     { name = "flask-wtf" },
     { name = "gitpython" },
     { name = "gunicorn" },
+    { name = "infer" },
     { name = "markdown-it-py" },
     { name = "markupsafe" },
     { name = "packaging" },
@@ -623,6 +632,7 @@ requires-dist = [
     { name = "flask-wtf", specifier = ">=1.2.0" },
     { name = "gitpython", specifier = ">=3.2.1" },
     { name = "gunicorn", specifier = "==23.0.0" },
+    { name = "infer", git = "https://github.com/quitefrankli/infer" },
     { name = "markdown-it-py", specifier = "==3.0.0" },
     { name = "markupsafe", specifier = "==3.0.2" },
     { name = "packaging", specifier = "==24.2" },

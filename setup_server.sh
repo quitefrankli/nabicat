@@ -34,11 +34,33 @@ function run_server_side()
 (
 	set -exo pipefail
 
+	# run_client_side copies .env to ~/.env before the repo is cloned (a clone
+	# needs an empty target), but the app and update_server.sh read the
+	# checkout's .env, so move it in.
+	if [ ! -f .env ] && [ -f ~/.env ]; then
+		mv ~/.env .env
+		chmod 600 .env
+	fi
+
 	function setup_python()
 	{
 		curl --fail --silent --show-error --location https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh
 		export PATH="$HOME/.local/bin:$HOME/.deno/bin:/usr/local/bin:/usr/bin:/bin"
-		uv sync --locked --no-dev --managed-python
+		# Private git dependencies need the read-only token from .env (see
+		# install_runtime_requirements in update_server.sh). xtrace is off so the
+		# token is never echoed.
+		{ set +x; } 2>/dev/null
+		local token
+		token=$(sed -nE 's/^(export[[:space:]]+)?PRIVATE_DEPS_TOKEN=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")
+		if [ -z "$token" ]; then
+			echo "PRIVATE_DEPS_TOKEN is missing from .env"
+			exit 1
+		fi
+		GIT_CONFIG_COUNT=1 \
+			GIT_CONFIG_KEY_0="url.https://x-access-token:${token}@github.com/quitefrankli/.insteadOf" \
+			GIT_CONFIG_VALUE_0="https://github.com/quitefrankli/" \
+			uv sync --locked --no-dev --managed-python
+		set -x
 		deno_version=$(.venv/bin/python -c 'from web_app.config import ConfigManager; print(ConfigManager().deno_version)')
 		curl --fail --silent --show-error --location https://deno.land/install.sh | sh -s -- "$deno_version" --no-modify-path
 	}

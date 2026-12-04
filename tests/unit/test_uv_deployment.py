@@ -15,6 +15,7 @@ def test_deployment_stops_before_sync_and_recovers_failures(tmp_path, failure):
     binaries.mkdir(parents=True)
     (checkout / "update_server.sh").write_text(Path("update_server.sh").read_text())
     (checkout / "nabicat.conf").write_text("nginx configuration")
+    (checkout / ".env").write_text("export FLASK_SECRET_KEY=x\nexport PRIVATE_DEPS_TOKEN=test-token\n")
     units = tmp_path / "etc/systemd/system"
     units.mkdir(parents=True)
     for name in ("nabicat.service", "meridian.service", "nabicat-scheduled-job@.service", "nabicat-backup.timer"):
@@ -50,6 +51,8 @@ elif name == "git":
     elif args[:2] == ["rev-parse", "origin/main"]: print("candidate")
     elif args[:2] == ["reset", "--hard"]: revision.write_text(args[2])
 elif name == "uv":
+    with (root / "uv_git_rewrites").open("a") as log:
+        log.write(os.environ.get("GIT_CONFIG_KEY_0", "") + "\n")
     if failure == "sync" and revision.read_text() == "candidate": sys.exit(1)
 elif name == "curl":
     url = args[-1]
@@ -81,6 +84,10 @@ elif name == "sudo":
     sync = calls.index(["uv", "sync", "--locked", "--no-dev", "--managed-python"])
     reset = calls.index(["git", "reset", "--hard", "candidate"])
     assert stop < reset < sync
+    rewrites = (tmp_path / "uv_git_rewrites").read_text().splitlines()
+    assert rewrites and set(rewrites) == {
+        "url.https://x-access-token:test-token@github.com/quitefrankli/.insteadOf"
+    }
     assert (result.returncode != 0) == bool(failure), result.stdout + result.stderr
     if not failure:
         assert "UMask=0077" in (units / "nabicat.service").read_text()
