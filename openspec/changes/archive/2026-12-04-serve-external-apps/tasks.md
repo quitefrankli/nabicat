@@ -20,7 +20,7 @@
 ## 4. Integration
 
 - [x] 4.1 Run the development checkout as the debug server on port 12345 (checking for an existing one first, with debug data and a separate `REDIS_URL`), open `/infer/` in a browser, and confirm that the page, assets, scroll showcase and variant switcher work with no nabicat UI on a phone-sized and a desktop viewport.
-- [ ] 4.2 After deployment, confirm `https://nabicat.site/infer/` serves the pinned INfer version while logged out, and that the health endpoint reports the deployed commit.
+- [x] 4.2 After deployment, confirm `https://nabicat.site/infer/` serves the pinned INfer version while logged out, and that the health endpoint reports the deployed commit.
 
 ## Workflow follow-up
 
