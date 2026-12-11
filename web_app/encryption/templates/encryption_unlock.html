@@ -28,7 +28,7 @@
     {% elif state == "no_keyring" %}
     <i class="bi bi-key status-page-icon" aria-hidden="true"></i>
     <h1 class="text-forest">No keyring yet</h1>
-    <p class="text-muted mb-4">Run <code>uv run --locked keyring init</code> on the server to choose a passphrase.</p>
+    <p class="text-muted mb-4">Run <code>.venv/bin/keyring init</code> on the server to choose a passphrase.</p>
     {% else %}
     <i class="bi bi-exclamation-triangle status-page-icon" aria-hidden="true"></i>
     <h1 class="text-forest">Key-holder not running</h1>
