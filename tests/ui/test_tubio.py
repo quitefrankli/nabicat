@@ -22,12 +22,13 @@ def test_download_waits_for_progress_and_displays_request_outcome(browser, succe
     page.goto("http://tubio.test/")
     page.evaluate("""() => {
         window.EventSource = class {
-            constructor() { window.progressEvents = this; this.closed = false; }
+            constructor(url) { window.progressEvents = this; this.url = url; this.closed = false; }
             close() { this.closed = true; }
         };
         window.Tubio = {
             player: {handleAction: () => false, init: () => {}},
-            api: {post: () => new Promise((resolve, reject) => {
+            api: {post: (_url, fields) => new Promise((resolve, reject) => {
+                window.postedFields = fields;
                 window.finishDownload = resolve;
                 window.failDownload = reject;
             })},
@@ -36,6 +37,10 @@ def test_download_waits_for_progress_and_displays_request_outcome(browser, succe
     page.add_script_tag(path=str(Path(__file__).parents[2] / "web_app/tubio/static/script.js"))
     page.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
     page.locator("button").click()
+    progress_url, fields = page.evaluate("[progressEvents.url, postedFields]")
+    assert "test-video" not in progress_url
+    assert progress_url.endswith(f"/{fields['progress_id']}")
+    assert len(fields["progress_id"]) == 32
     page.evaluate("progressEvents.onmessage({data: JSON.stringify({status: 'not_found'})})")
     expect(page.locator("small")).to_have_text("Starting…")
     assert not page.evaluate("progressEvents.closed")

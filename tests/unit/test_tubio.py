@@ -17,6 +17,11 @@ from web_app.config import ConfigManager
 from web_app.users import User
 
 
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_keyholder):
+    """Tubio metadata is encrypted, so these tests run with the server unlocked."""
+
+
 @pytest.fixture
 def auth_mock(auth_loader):
     user = User(username='tubio-user', password='testpass', folder='test_folder', is_admin=False)
@@ -325,7 +330,7 @@ class TestDownloadProgress:
         with client.session_transaction() as session:
             session['_user_id'] = auth_mock.id
 
-        response = client.get('/tubio/download_progress/missing-video')
+        response = client.get(f'/tubio/download_progress/{"0" * 32}')
 
         assert response.status_code == 200
         assert response.mimetype == 'text/event-stream'
@@ -343,7 +348,11 @@ class TestDownloadProgress:
 
         response = client.post(
             '/tubio/youtube_download',
-            data={'video_id': 'dQw4w9WgXcQ', 'title': 'Test track'},
+            data={
+                'video_id': 'dQw4w9WgXcQ',
+                'title': 'Test track',
+                'progress_id': 'a' * 32,
+            },
             headers={'X-Requested-With': 'XMLHttpRequest'},
         )
 
@@ -376,6 +385,7 @@ class TestDownloadProgress:
         self, auth_mock, tubio_data, tmp_path
     ):
         video_id = 'dQw4w9WgXcQ'
+        progress_id = 'b' * 32
         temp_template = tmp_path / 'download.%(ext)s'
         tubio_data.find_avail_temp_file_path = Mock(return_value=temp_template)
 
@@ -384,7 +394,6 @@ class TestDownloadProgress:
                 b'converted-audio'
             )
 
-        clear_download_progress(video_id)
         with (
             patch(
                 'web_app.tubio.audio_downloader.DataInterface',
@@ -401,10 +410,11 @@ class TestDownloadProgress:
                 video_id,
                 'Completed track',
                 auth_mock,
+                progress_id=progress_id,
             )
 
         persisted = tubio_data.get_metadata()
-        progress = get_download_progress(video_id)
+        progress = get_download_progress(progress_id)
         assert audio == persisted.audios[audio.crc]
         assert persisted.users[auth_mock.id].get_playlist().audio_crcs == [audio.crc]
         assert tubio_data.get_audio_path(audio.crc).read_bytes() == b'converted-audio'

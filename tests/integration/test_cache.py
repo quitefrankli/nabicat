@@ -176,7 +176,7 @@ class TestTubioCacheHeaders:
 
 
 
-    def test_tubio_thumbnail_has_cache_headers(self, client, auth_mock, tmp_path):
+    def test_tubio_thumbnail_has_cache_headers(self, client, auth_mock, tmp_path, unlocked_keyholder):
         from unittest.mock import patch
         from PIL import Image
 

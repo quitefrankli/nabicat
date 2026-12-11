@@ -17,6 +17,11 @@ from web_app.tubio.routes.surprise import reserve_audio_metadata
 from web_app.users import User
 
 
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_keyholder):
+    """Tubio metadata is encrypted, so these tests run with the server unlocked."""
+
+
 @pytest.fixture
 def auth_mock(auth_loader):
     user = User(
@@ -104,16 +109,11 @@ class TestPlaylistModel:
 
 
 class TestSurpriseCleanup:
-    def test_expired_surprise_and_its_resources_are_removed(self, tmp_path):
+    def test_expired_surprise_and_its_resources_are_removed(self):
         now = datetime.now(timezone.utc)
         data = DataInterface()
-        data.data_root = tmp_path
-        data.app_dir = tmp_path
-        data.app_audio_dir = tmp_path / "audio"
-        data.app_thumbnails_dir = tmp_path / "thumbnails"
-        data.app_metadata_file = tmp_path / "metadata.json"
-        data.app_audio_dir.mkdir()
-        data.app_thumbnails_dir.mkdir()
+        data.app_audio_dir.mkdir(parents=True)
+        data.app_thumbnails_dir.mkdir(parents=True)
         metadata = Metadata(audios={
             101: AudioMetadata(crc=101, title="Durable"),
             202: AudioMetadata(crc=202, title="Active Surprise"),
@@ -141,13 +141,8 @@ class TestSurpriseCleanup:
         assert not (data.app_audio_dir / "303.m4a").exists()
         assert not (data.app_thumbnails_dir / "303.jpg").exists()
 
-    def test_backup_omits_temporary_playlists_and_dependencies(self, tmp_path):
+    def test_backup_is_encrypted_restorable_and_omits_temporary_playlists(self):
         data = DataInterface()
-        data.data_root = tmp_path
-        data.app_dir = tmp_path / "data"
-        data.app_audio_dir = data.app_dir / "audio"
-        data.app_thumbnails_dir = data.app_dir / "thumbnails"
-        data.app_metadata_file = data.app_dir / "metadata.json"
         metadata = Metadata(audios={
             101: AudioMetadata(
                 crc=101,
@@ -165,10 +160,13 @@ class TestSurpriseCleanup:
         user.set_surprise_playlist(_surprise(202))
         data._save_model(data.app_metadata_file, metadata)
 
-        backup_dir = tmp_path / "backup"
+        backup_dir = data.generate_backup_dir()
         data.backup_data(backup_dir)
 
-        backed_up = data.load_model(backup_dir / "tubio" / "metadata.json", Metadata)
+        sealed = (backup_dir / "tubio" / "metadata.json").read_bytes()
+        assert b"Durable" not in sealed
+        data.app_metadata_file.write_bytes(sealed)
+        backed_up = data.get_metadata()
         assert set(backed_up.audios) == {101}
         assert backed_up.get_user("alice").get_surprise_playlist() is None
 

@@ -12,6 +12,7 @@ from web_app.tubio.audio_downloader import (
     AudioDownloader,
     clear_download_progress,
     get_download_progress,
+    is_valid_progress_id,
 )
 from web_app.tubio.data_interface import DataInterface
 from web_app.tubio.routes.playlists import (
@@ -36,6 +37,7 @@ def youtube_download():
     values = parse_request(require_login=False, require_admin=False)
     video_id = values.get('video_id')
     title = values.get('title')
+    progress_id = values.get('progress_id')
     is_ajax = (
         request.headers.get('X-Requested-With') == 'XMLHttpRequest'
         or 'application/json' in request.headers.get('Accept', '')
@@ -46,7 +48,6 @@ def youtube_download():
             "tubio.download_rejected",
             level=logging.WARNING,
             reason="non_ajax",
-            video_id=video_id,
         )
         flash("Invalid request.", 'error')
         return redirect(url_for('.index') + '#playlists')
@@ -56,9 +57,16 @@ def youtube_download():
             "tubio.download_rejected",
             level=logging.WARNING,
             reason="missing_fields",
-            video_id=video_id,
         )
         return {'error': 'No video ID or title provided'}, 400
+    if not is_valid_progress_id(progress_id):
+        log_event(
+            "tubio",
+            "tubio.download_rejected",
+            level=logging.WARNING,
+            reason="invalid_progress_id",
+        )
+        return {'error': 'Invalid download request'}, 400
 
     user = cur_user()
     if video_id in get_cached_yt_vid_ids(user):
@@ -67,7 +75,6 @@ def youtube_download():
             "tubio.download_rejected",
             level=logging.INFO,
             reason="already_in_library",
-            video_id=video_id,
         )
         return {'error': 'Already in playlist', 'type': 'info'}, 400
 
@@ -79,20 +86,20 @@ def youtube_download():
         log_event(
             "tubio",
             "tubio.download_completed",
-            video_id=video_id,
             crc=existing.crc,
             source="existing_cache",
         )
         return _library_response(f'Added {existing.title} to playlist')
 
     try:
-        audio = AudioDownloader.download_youtube_audio(video_id, title, user)
+        audio = AudioDownloader.download_youtube_audio(
+            video_id, title, user, progress_id=progress_id,
+        )
     except Exception as error:
         log_event(
             "tubio",
             "tubio.download_failed",
             level=logging.ERROR,
-            video_id=video_id,
             exc_info=error,
             error_type=type(error).__name__,
         )
@@ -101,18 +108,20 @@ def youtube_download():
     log_event(
         "tubio",
         "tubio.download_completed",
-        video_id=video_id,
         crc=getattr(audio, "crc", None),
         source="download",
     )
     return _library_response(f'Audio converted for: {title}')
 
 
-@tubio_api.route('/download_progress/<video_id>')
-def download_progress(video_id: str):
+@tubio_api.route('/download_progress/<progress_id>')
+def download_progress(progress_id: str):
+    if not is_valid_progress_id(progress_id):
+        return {'error': 'Invalid progress ID'}, 400
+
     def generate():
         while True:
-            progress = get_download_progress(video_id)
+            progress = get_download_progress(progress_id)
             if progress is None:
                 yield f"data: {json.dumps({'status': 'not_found'})}\n\n"
                 break
@@ -123,7 +132,7 @@ def download_progress(video_id: str):
                 'error': progress.error,
             })}\n\n"
             if progress.status in ('complete', 'error'):
-                clear_download_progress(video_id)
+                clear_download_progress(progress_id)
                 break
             time.sleep(ConfigManager().tubio.download_progress_poll_interval_s)
 

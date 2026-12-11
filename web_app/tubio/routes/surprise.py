@@ -32,7 +32,6 @@ def reserve_audio_metadata(metadata: Metadata, candidate: dict) -> int:
                 "tubio",
                 "tubio.surprise_metadata_reused",
                 crc=audio.crc,
-                video_id=video_id,
                 cached=audio.is_cached,
             )
             return audio.crc
@@ -56,7 +55,6 @@ def reserve_audio_metadata(metadata: Metadata, candidate: dict) -> int:
             "tubio",
             "tubio.surprise_metadata_reserved",
             crc=crc,
-            video_id=video_id,
             collision_attempt=attempt,
         )
         return crc
@@ -248,7 +246,6 @@ def _pick_surprise_candidates(
         log_event(
             "tubio",
             "tubio.surprise_mix_loaded",
-            seed=seed,
             candidates=len(candidates),
         )
         random.shuffle(candidates)
@@ -391,7 +388,6 @@ def create_surprise_playlist():
         "tubio.surprise_create_started",
         initial_tracks=cfg.surprise_buffer_size,
         seed_crc=seed_crc,
-        seed_video_id=seed_video_id,
     )
     try:
         with data.edit_metadata() as metadata:

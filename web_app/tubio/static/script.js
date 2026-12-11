@@ -362,11 +362,14 @@
         progress?.classList.remove('d-none');
         status?.classList.remove('d-none');
         showProgress('Starting…', 0);
+        // A random ID keeps the video out of the progress URL.
+        const progressId = Array.from(
+            crypto.getRandomValues(new Uint8Array(16)),
+            byte => byte.toString(16).padStart(2, '0'),
+        ).join('');
         let events = null;
         try {
-            events = new EventSource(
-                `/tubio/download_progress/${encodeURIComponent(videoId)}`
-            );
+            events = new EventSource(`/tubio/download_progress/${progressId}`);
             events.onmessage = event => {
                 const update = JSON.parse(event.data);
                 if (update.status === 'not_found') {
@@ -383,6 +386,7 @@
             const payload = await api().post('/tubio/youtube_download', {
                 video_id: videoId,
                 title: button.dataset.title,
+                progress_id: progressId,
             });
             replaceLibrary(payload.library_html);
             button.innerHTML = '<i class="bi bi-check-circle me-1"></i>Converted';

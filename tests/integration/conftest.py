@@ -37,3 +37,11 @@ def server_url(test_server_instance):
 @pytest.fixture(scope="session")
 def server_data_root(test_server_instance):
     return test_server_instance.data_root
+
+
+@pytest.fixture
+def server_stores(monkeypatch, server_data_root):
+    """Point this process's data interfaces at the server's data and key-holder."""
+    config = ConfigManager()
+    monkeypatch.setattr(config, "debug_mode", True)
+    monkeypatch.setattr(config, "debug_data_root", server_data_root)

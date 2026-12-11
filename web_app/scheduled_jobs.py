@@ -15,6 +15,7 @@ import click
 from web_app.config import ConfigManager
 from web_app.data_interface import DataInterface
 from web_app.data_registry import get_all_data_interfaces
+from web_app.encryption.errors import EncryptedDataLocked
 from web_app.logging_utils import configure_logging, log_event
 from web_app.redis_client import ensure_local_redis
 from web_app.tubio.audio_downloader import AudioDownloader
@@ -40,6 +41,15 @@ def run_backup() -> None:
             job_id=job_id,
             exc_info=error,
             error_type=type(error).__name__,
+        )
+        hint = (
+            "\nEncrypted data is locked: unlock the server, then rerun the backup."
+            if isinstance(error, EncryptedDataLocked) else ""
+        )
+        _send_failure_alert(
+            "system", "backup", job_id,
+            "Nabicat Backup: FAIL",
+            f"Backup failed: {type(error).__name__}: {error}{hint}",
         )
         raise
     log_event(
@@ -110,6 +120,23 @@ def send_alert_email(subject: str, body: str) -> None:
         )
 
 
+def _send_failure_alert(app: str, job: str, job_id: str, subject: str, body: str) -> None:
+    """Email a job failure; a failed alert is logged so the job's own error still surfaces."""
+    try:
+        send_alert_email(subject, body)
+    except Exception as alert_error:
+        log_event(
+            app,
+            f"{job}.alert_failed",
+            level=logging.ERROR,
+            source="systemd",
+            job_id=job_id,
+            notification="failure",
+            exc_info=alert_error,
+            error_type=type(alert_error).__name__,
+        )
+
+
 def run_download_health_check() -> None:
     job_id = ConfigManager().scheduled_download_health_check_job_id
     log_event(
@@ -143,22 +170,11 @@ def run_download_health_check() -> None:
             exc_info=error,
             error_type=type(error).__name__,
         )
-        try:
-            send_alert_email(
-                "Tubio Health Check: FAIL",
-                f"Download health check failed for video {video_id}.\nError: {error}",
-            )
-        except Exception as alert_error:
-            log_event(
-                "tubio",
-                "download_health_check.alert_failed",
-                level=logging.ERROR,
-                source="systemd",
-                job_id=job_id,
-                notification="failure",
-                exc_info=alert_error,
-                error_type=type(alert_error).__name__,
-            )
+        _send_failure_alert(
+            "tubio", "download_health_check", job_id,
+            "Tubio Health Check: FAIL",
+            f"Download health check failed for video {video_id}.\nError: {error}",
+        )
         raise
 
     try:

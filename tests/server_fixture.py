@@ -75,6 +75,7 @@ def test_server(project_root: Path):
                 REDIS_URL=redis_url,
                 NABICAT_TEST_DATA_ROOT=str(temp_path / "data"),
                 NABICAT_TEST_PORT=str(port),
+                NABICAT_TEST_PASSPHRASE="integration test keyholder passphrase",
                 PYTHONPATH=os.pathsep.join(
                     filter(None, [str(project_root), env.get("PYTHONPATH", "")])
                 ),
@@ -88,6 +89,19 @@ from web_app.config import ConfigManager
 cfg = ConfigManager()
 cfg.debug_mode = True
 cfg.debug_data_root = Path(os.environ['NABICAT_TEST_DATA_ROOT'])
+
+# Serve encrypted stores unlocked, with cheap key derivation.
+from web_app.encryption import client, keyholder
+from web_app.encryption.cipher import Keyring
+cfg.encryption.argon2_memory_kib = 1024
+cfg.encryption.argon2_iterations = 1
+cfg.encryption.argon2_lanes = 1
+passphrase = os.environ['NABICAT_TEST_PASSPHRASE']
+cfg.encryption.keyring_path.parent.mkdir(parents=True, exist_ok=True)
+cfg.encryption.keyring_path.write_text(Keyring.create(passphrase).model_dump_json())
+keyholder.start(cfg.encryption.socket_path, cfg.encryption.keyring_path)
+client.unlock(passphrase)
+
 from web_app.app import create_app
 app = create_app({
     'RATELIMIT_ENABLED': False,

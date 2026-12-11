@@ -8,7 +8,7 @@ from pydantic import Field
 from copy import deepcopy
 from pydub import AudioSegment
 
-from web_app.data_interface import DataInterface as BaseDataInterface
+from web_app.data_interface import DataClass, DataInterface as BaseDataInterface
 from web_app.users import User
 from web_app.config import ConfigManager
 from web_app.logging_utils import log_event
@@ -114,6 +114,8 @@ class Metadata(BaseModel):
         return self.users[user_id]
 
 class DataInterface(BaseDataInterface):
+    data_class = DataClass.ENCRYPTED
+
     def __init__(self) -> None:
         super().__init__()
         self.app_dir = ConfigManager().save_data_path / "tubio"
@@ -133,6 +135,9 @@ class DataInterface(BaseDataInterface):
         the blob is shared across all users, this is a global lock.
         """
         return self.edit_model(self.app_metadata_file, Metadata)
+
+    def store_directory(self) -> Path:
+        return self.app_dir
 
     def get_user_metadata(self, user: User) -> UserMetadata:
         """Read-only per-user slice. For mutations use edit_metadata() +
@@ -305,4 +310,8 @@ class DataInterface(BaseDataInterface):
                 self._copy_private_file(self.get_audio_path(audio.crc, metadata),
                              audio_backup_dir / f"{audio.crc}.m4a")
 
-        self._save_model(tubio_backup_dir / "metadata.json", metadata)
+        self._save_model(
+            tubio_backup_dir / "metadata.json",
+            metadata,
+            store_path=self.app_metadata_file,
+        )

@@ -9,6 +9,8 @@ from flask import request, Blueprint, render_template
 from web_app.data_interface import DataInterface
 from web_app.auth import from_req, limiter
 from web_app.data_registry import get_all_data_interfaces
+from web_app.encryption import client as encryption_client
+from web_app.encryption.errors import EncryptedDataLocked
 from web_app.logging_utils import log_event
 
 
@@ -82,6 +84,23 @@ def delete_account():
 
     password = request.form.get('password', '')
     current_user_id = flask_login.current_user.id
+
+    try:
+        # Deleting encrypted data needs the key; refuse before deleting anything.
+        encryption_client.require_unlocked()
+    except EncryptedDataLocked:
+        log_event(
+            "account",
+            "account.delete_rejected",
+            level=logging.WARNING,
+            user=current_user_id,
+            reason="encrypted_data_locked",
+        )
+        flask.flash(
+            'Accounts cannot be deleted while the server is locked. Please try again later.',
+            category='error',
+        )
+        return flask.redirect(flask.url_for('.delete_account'))
 
     try:
         with DataInterface().edit_users() as users:

@@ -96,6 +96,9 @@ class TubioConfig:
     # on its own if a download dies without clearing the key.
     download_progress_ttl_s: int = 3600
     download_progress_redis_prefix: str = "nabicat:tubio:progress:"
+    # Progress is keyed by a random ID the client generates per download, so
+    # neither the progress URL nor the Redis key reveals the video.
+    download_progress_id_pattern: str = r"[0-9a-f]{32}"
     youtube_403_fallback_player_client: str = "web"
     youtube_watch_url_template: str = "https://www.youtube.com/watch?v={video_id}"
     youtube_mix_url_template: str = "https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"

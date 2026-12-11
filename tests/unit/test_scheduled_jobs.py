@@ -34,6 +34,27 @@ def test_backup_job_dispatches_all_backup_sources():
     subapp_interface_2.return_value.backup_data.assert_called_once_with(backup_dir)
 
 
+def test_backup_failure_alerts_and_fails_the_systemd_job():
+    from web_app import scheduled_jobs
+    from web_app.encryption.errors import EncryptedDataLocked
+
+    locked_interface = MagicMock()
+    locked_interface.return_value.backup_data.side_effect = EncryptedDataLocked()
+
+    with (
+        patch.object(scheduled_jobs, "ensure_local_redis"),
+        patch.object(scheduled_jobs, "DataInterface"),
+        patch.object(scheduled_jobs, "get_all_data_interfaces", return_value=[locked_interface]),
+        patch.object(scheduled_jobs, "send_alert_email") as send_alert,
+        pytest.raises(EncryptedDataLocked),
+    ):
+        scheduled_jobs.run_backup()
+
+    subject, body = send_alert.call_args.args
+    assert "Backup: FAIL" in subject
+    assert "unlock the server" in body
+
+
 @pytest.mark.parametrize("failure_stage", ["options", "download"])
 def test_download_health_failure_alerts_and_fails_the_systemd_job(failure_stage):
     from web_app import scheduled_jobs

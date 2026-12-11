@@ -50,14 +50,12 @@ def _redownload_audio(data: DataInterface, audio: AudioMetadata) -> None:
         "tubio",
         "tubio.redownload_started",
         crc=audio.crc,
-        video_id=audio.yt_video_id,
     )
     AudioDownloader.cache_youtube_audio(audio)
     log_event(
         "tubio",
         "tubio.redownload_completed",
         crc=audio.crc,
-        video_id=audio.yt_video_id,
     )
 
 
@@ -418,7 +416,7 @@ def cache_audio(crc: int):
     if audio.is_cached and file_path.exists():
         log_event(
             "tubio", "tubio.cache_completed", crc=crc,
-            video_id=audio.yt_video_id, source="cache_hit",
+            source="cache_hit",
         )
         return {"success": True, "is_cached": True, "video_id": audio.yt_video_id}
 
@@ -429,7 +427,7 @@ def cache_audio(crc: int):
     if not redis.set(key, token, nx=True, ex=cfg.surprise_cache_claim_ttl_s):
         log_event(
             "tubio", "tubio.cache_in_progress",
-            crc=crc, video_id=audio.yt_video_id,
+            crc=crc,
         )
         return {
             "success": False,
@@ -441,7 +439,7 @@ def cache_audio(crc: int):
     try:
         log_event(
             "tubio", "tubio.cache_materialization_started",
-            crc=crc, video_id=audio.yt_video_id,
+            crc=crc,
         )
         AudioDownloader.cache_youtube_audio(audio)
     except Exception as error:
@@ -456,6 +454,6 @@ def cache_audio(crc: int):
 
     log_event(
         "tubio", "tubio.cache_completed", crc=crc,
-        video_id=audio.yt_video_id, source="materialized",
+        source="materialized",
     )
     return {"success": True, "is_cached": True, "video_id": audio.yt_video_id}

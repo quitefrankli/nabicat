@@ -153,10 +153,21 @@ class DataInterface:
             return False
         return True
 
-    def _save_model(self, path: Path, model: BaseModel, *, exclude_none: bool = False) -> None:
+    def _save_model(
+        self,
+        path: Path,
+        model: BaseModel,
+        *,
+        exclude_none: bool = False,
+        store_path: Path | None = None,
+    ) -> None:
+        """Write the model to path; encrypted stores seal it as store_path (default: path).
+
+        A backup copy passes its live store_path, so it restores in place.
+        """
         data = model.model_dump_json(indent=4, exclude_none=exclude_none).encode()
         if self.data_class is DataClass.ENCRYPTED:
-            data = encryption_client.encrypt(self.store_label(path), data)
+            data = encryption_client.encrypt(self.store_label(store_path or path), data)
         self.atomic_write(path, data)
 
     @staticmethod

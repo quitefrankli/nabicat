@@ -2,7 +2,14 @@ import json
 import logging
 from unittest.mock import Mock, patch
 
+import pytest
+
 from web_app.users import User, UsersFile
+
+
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_keyholder):
+    """Deleting encrypted data needs the key, so these tests run unlocked."""
 
 
 class TestDeleteAccountRoute:

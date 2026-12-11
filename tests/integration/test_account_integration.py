@@ -21,7 +21,9 @@ def _load_users(data_root: Path) -> dict:
 
 @pytest.mark.integration
 class TestAccountDeletionIntegration:
-    def test_delete_account_removes_sub_app_data(self, server_url, server_data_root):
+    def test_delete_account_removes_sub_app_data(self, server_url, server_data_root, server_stores):
+        from web_app.tubio.data_interface import AudioMetadata, DataInterface as TubioData
+
         username = f"integration_user_{uuid.uuid4().hex[:8]}"
         password = "integration_pass_123"
 
@@ -53,7 +55,6 @@ class TestAccountDeletionIntegration:
         tubio_dir = server_data_root / "tubio"
         tubio_audio_dir = tubio_dir / "audio"
         tubio_thumb_dir = tubio_dir / "thumbnails"
-        tubio_metadata_file = tubio_dir / "metadata.json"
         tubio_audio_crc = 90000123
 
         tubio_audio_dir.mkdir(parents=True, exist_ok=True)
@@ -61,29 +62,13 @@ class TestAccountDeletionIntegration:
         (tubio_audio_dir / f"{tubio_audio_crc}.m4a").write_bytes(b"audio")
         (tubio_thumb_dir / f"{tubio_audio_crc}.jpg").write_bytes(b"thumb")
 
-        tubio_metadata = {
-            "users": {
-                username: {
-                    "user_id": username,
-                    "playlists": {
-                        "Favourites": {
-                            "name": "Favourites",
-                            "audio_crcs": [tubio_audio_crc],
-                        }
-                    },
-                }
-            },
-            "audios": {
-                str(tubio_audio_crc): {
-                    "crc": tubio_audio_crc,
-                    "title": "integration track",
-                    "yt_video_id": "",
-                    "is_cached": True,
-                    "source_url": "",
-                }
-            },
-        }
-        tubio_metadata_file.write_text(json.dumps(tubio_metadata, indent=2), encoding="utf-8")
+        # Tubio metadata is encrypted, so seal it through the server's key-holder.
+        tubio = TubioData()
+        with tubio.edit_metadata() as metadata:
+            metadata.audios[tubio_audio_crc] = AudioMetadata(
+                crc=tubio_audio_crc, title="integration track", is_cached=True,
+            )
+            metadata.get_user(username).add_to_playlist(tubio_audio_crc, "Favourites")
 
         # Seed FileStore metadata + blobs for this user
         file_store_dir = server_data_root / "file_store"
@@ -136,10 +121,9 @@ class TestAccountDeletionIntegration:
         assert not metrics_user_dir.exists()
 
         # Tubio cleanup checks
-        with open(tubio_metadata_file, "r", encoding="utf-8") as f:
-            tubio_metadata_after = json.load(f)
-        assert username not in tubio_metadata_after.get("users", {})
-        assert str(tubio_audio_crc) not in tubio_metadata_after.get("audios", {})
+        tubio_metadata_after = tubio.get_metadata()
+        assert username not in tubio_metadata_after.users
+        assert tubio_audio_crc not in tubio_metadata_after.audios
         assert not (tubio_audio_dir / f"{tubio_audio_crc}.m4a").exists()
         assert not (tubio_thumb_dir / f"{tubio_audio_crc}.jpg").exists()
 

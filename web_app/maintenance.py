@@ -38,7 +38,7 @@ def get_maintenance_jobs() -> dict[str, MaintenanceJob]:
         ),
         MaintenanceJob(
             name="encrypt-data",
-            description="Encrypt plaintext files left in encrypted data stores (Todoist, Metrics).",
+            description="Encrypt plaintext files left in encrypted data stores (Todoist, Metrics, Tubio).",
             run=encrypt_plaintext_data,
         ),
     ]

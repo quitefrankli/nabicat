@@ -31,14 +31,14 @@ class VideoTooLongError(Exception):
 class DownloadProgress:
     """Redis-backed progress shared by all gunicorn workers."""
 
-    video_id: str
+    progress_id: str
     percent: float = 0.0
     status: str = "starting"
     error: str | None = None
 
     @classmethod
-    def start(cls, video_id: str) -> "DownloadProgress":
-        progress = cls(video_id=video_id)
+    def start(cls, progress_id: str) -> "DownloadProgress":
+        progress = cls(progress_id=progress_id)
         progress._persist()
         return progress
 
@@ -64,30 +64,36 @@ class DownloadProgress:
             "error": self.error,
         })
         get_redis().set(
-            ConfigManager().tubio.download_progress_redis_prefix + self.video_id,
+            ConfigManager().tubio.download_progress_redis_prefix + self.progress_id,
             payload,
             ex=ConfigManager().tubio.download_progress_ttl_s,
         )
 
 
-def get_download_progress(video_id: str) -> DownloadProgress | None:
+def is_valid_progress_id(progress_id: str | None) -> bool:
+    return bool(progress_id) and re.fullmatch(
+        ConfigManager().tubio.download_progress_id_pattern, progress_id
+    ) is not None
+
+
+def get_download_progress(progress_id: str) -> DownloadProgress | None:
     raw = get_redis().get(
-        ConfigManager().tubio.download_progress_redis_prefix + video_id
+        ConfigManager().tubio.download_progress_redis_prefix + progress_id
     )
     if raw is None:
         return None
     data = json.loads(raw)
     return DownloadProgress(
-        video_id=video_id,
+        progress_id=progress_id,
         percent=data.get("percent", 0.0),
         status=data.get("status", "starting"),
         error=data.get("error"),
     )
 
 
-def clear_download_progress(video_id: str) -> None:
+def clear_download_progress(progress_id: str) -> None:
     get_redis().delete(
-        ConfigManager().tubio.download_progress_redis_prefix + video_id
+        ConfigManager().tubio.download_progress_redis_prefix + progress_id
     )
 
 
@@ -167,8 +173,7 @@ class AudioDownloader:
         except Exception as error:
             log_event(
                 "tubio", "tubio.video_info_failed",
-                level=logging.ERROR, video_id=video_id,
-                exc_info=error, error_type=type(error).__name__,
+                level=logging.ERROR, exc_info=error, error_type=type(error).__name__,
             )
             return None
 
@@ -195,7 +200,6 @@ class AudioDownloader:
         cfg = ConfigManager().tubio
         log_event(
             "tubio", "tubio.youtube_mix_started",
-            seed_video_id=video_id,
             max_entries=cfg.surprise_mix_entries_per_seed,
         )
         url = cfg.youtube_mix_url_template.format(video_id=video_id)
@@ -218,8 +222,7 @@ class AudioDownloader:
         except Exception as error:
             log_event(
                 "tubio", "tubio.youtube_mix_failed",
-                level=logging.ERROR, seed_video_id=video_id,
-                exc_info=error, error_type=type(error).__name__,
+                level=logging.ERROR, exc_info=error, error_type=type(error).__name__,
             )
             return []
 
@@ -247,7 +250,6 @@ class AudioDownloader:
             })
         log_event(
             "tubio", "tubio.youtube_mix_completed",
-            seed_video_id=video_id,
             entries=len(entries), usable=len(results),
         )
         return results
@@ -404,7 +406,6 @@ class AudioDownloader:
         if video_id:
             log_event(
                 "tubio", "tubio.direct_video_lookup_started",
-                video_id=video_id,
             )
             # Let VideoTooLongError propagate for direct URLs
             video_info = AudioDownloader.get_video_info(
@@ -492,13 +493,13 @@ class AudioDownloader:
             data.save_thumbnail(crc, response.content)
             log_event(
                 "tubio", "tubio.thumbnail_cached",
-                video_id=video_id, crc=crc,
+                crc=crc,
             )
             return data.get_thumbnail_path(crc)
         except Exception as error:
             log_event(
                 "tubio", "tubio.thumbnail_download_failed",
-                level=logging.WARNING, video_id=video_id, crc=crc,
+                level=logging.WARNING, crc=crc,
                 exc_info=error, error_type=type(error).__name__,
             )
             return None
@@ -558,8 +559,7 @@ class AudioDownloader:
                 raise
             log_event(
                 "tubio", "tubio.download_retry",
-                level=logging.WARNING, video_id=video_id,
-                reason="http_403", player_client=fallback_client,
+                level=logging.WARNING, reason="http_403", player_client=fallback_client,
             )
             retry_opts = AudioDownloader._with_youtube_player_client(ydl_opts, fallback_client)
             with yt_dlp.YoutubeDL(retry_opts) as ydl:
@@ -584,13 +584,13 @@ class AudioDownloader:
     def _download_to_temp(
         data: DataInterface,
         video_id: str,
-        progress: DownloadProgress,
+        progress: DownloadProgress | None = None,
     ) -> Path:
         temp_template = data.find_avail_temp_file_path(ext=".%(ext)s")
         temp_template.parent.mkdir(parents=True, exist_ok=True)
         options = AudioDownloader._build_ydl_opts(
             temp_template.as_posix(),
-            [AudioDownloader._progress_hook(progress)],
+            [AudioDownloader._progress_hook(progress)] if progress else None,
         )
         AudioDownloader.download_audio_file(video_id, options)
         return temp_template.with_suffix('.m4a')
@@ -601,13 +601,15 @@ class AudioDownloader:
         title: str,
         user: User,
         crc: int | None = None,
+        progress_id: str | None = None,
     ) -> AudioMetadata:
+        """Download one video into the library; progress_id publishes its progress."""
         log_event(
             "tubio", "tubio.audio_download_started",
-            user=user, video_id=video_id, requested_crc=crc,
+            user=user, requested_crc=crc,
         )
         data = DataInterface()
-        progress = DownloadProgress.start(video_id)
+        progress = DownloadProgress.start(progress_id) if progress_id else None
         converted_file = None
         output_file = None
         metadata_saved = False
@@ -636,23 +638,25 @@ class AudioDownloader:
                 metadata.get_user(user.id).add_to_playlist(crc)
             metadata_saved = True
             AudioDownloader.download_thumbnail(video_id, crc, data=data)
-            progress.update(status="complete", percent=100)
+            if progress:
+                progress.update(status="complete", percent=100)
         except Exception as error:
-            progress.update(status="error", error=str(error))
+            if progress:
+                # yt-dlp errors name the video, which Redis must not hold.
+                progress.update(status="error", error="Download failed")
             if converted_file is not None:
                 converted_file.unlink(missing_ok=True)
             if output_file is not None and not metadata_saved:
                 output_file.unlink(missing_ok=True)
             log_event(
                 "tubio", "tubio.audio_download_failed",
-                level=logging.ERROR, user=user, video_id=video_id,
-                exc_info=error, error_type=type(error).__name__,
+                level=logging.ERROR, user=user, exc_info=error, error_type=type(error).__name__,
             )
             raise
 
         log_event(
             "tubio", "tubio.audio_download_completed",
-            user=user, video_id=video_id, crc=crc,
+            user=user, crc=crc,
         )
         return audio
 
@@ -665,15 +669,14 @@ class AudioDownloader:
 
         log_event(
             "tubio", "tubio.lazy_download_started",
-            crc=audio_metadata.crc, video_id=video_id,
+            crc=audio_metadata.crc,
         )
         data = DataInterface()
-        progress = DownloadProgress.start(video_id)
         converted = None
         output_file = data.app_audio_dir / f"{audio_metadata.crc}.m4a"
         metadata_saved = False
         try:
-            converted = AudioDownloader._download_to_temp(data, video_id, progress)
+            converted = AudioDownloader._download_to_temp(data, video_id)
             output_file.parent.mkdir(parents=True, exist_ok=True)
             converted.replace(output_file)
             with data.edit_metadata() as metadata:
@@ -687,14 +690,11 @@ class AudioDownloader:
                 audio_metadata.crc,
                 data=data,
             )
-            progress.update(status="complete", percent=100)
             log_event(
                 "tubio", "tubio.lazy_download_completed",
-                crc=audio_metadata.crc, video_id=video_id,
-                output=output_file.name,
+                crc=audio_metadata.crc, output=output_file.name,
             )
         except Exception as error:
-            progress.update(status="error", error=str(error))
             if converted is not None:
                 converted.unlink(missing_ok=True)
             if not metadata_saved:
@@ -702,7 +702,7 @@ class AudioDownloader:
             log_event(
                 "tubio", "tubio.lazy_download_failed",
                 level=logging.ERROR, crc=audio_metadata.crc,
-                video_id=video_id, exc_info=error,
+                exc_info=error,
                 error_type=type(error).__name__,
             )
             raise
