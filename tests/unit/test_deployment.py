@@ -5,9 +5,10 @@ import tomllib
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
-from web_app.config import ConfigManager
+from web_app.config import ConfigManager, EncryptionConfig
 
 
 def test_nginx_forwards_original_https_scheme():
@@ -504,3 +505,92 @@ def test_prod_entry_logs_gunicorn_worker_start(caplog, monkeypatch):
 
     assert '"event": "worker.started"' in caplog.text
     assert '"event": "server.started"' not in caplog.text
+
+
+def _keyholder_unit(script: str) -> str:
+    unit = re.search(r'cat >"\$KEYHOLDER_UNIT_FILE" <<EOF\n(.*?)\nEOF', script, re.DOTALL)
+    assert unit is not None
+    return unit.group(1)
+
+
+def test_deployment_installs_keyholder_unit_matching_config():
+    script = Path("update_server.sh").read_text()
+    unit = _keyholder_unit(script)
+    socket_path = EncryptionConfig.production_socket_path  # the default, not the test override
+
+    assert "ExecStart=${PYTHON_BIN} -m web_app.encryption.keyholder" in unit
+    assert "User=${USER_NAME}" in unit
+    assert f"RuntimeDirectory={socket_path.parent.name}" in unit
+    assert socket_path.parent == Path("/run") / socket_path.parent.name
+    assert "RuntimeDirectoryMode=0700" in unit
+    assert "LimitCORE=0" in unit
+    assert 'backup_system_file "/etc/systemd/system/${KEYHOLDER_UNIT}" "$KEYHOLDER_UNIT"' in script
+    rollback = re.search(r"rollback\(\) \{\n(.*?)\n\}", script, re.DOTALL).group(1)
+    assert rollback.index("restore_keyholder_unit") < rollback.index("daemon-reload")
+    assert rollback.index("daemon-reload") < rollback.index("restart_restored_keyholder")
+    assert "KEYHOLDER" not in _shell_function(script, "stop_application")
+
+
+def _shell_function(script: str, name: str) -> str:
+    match = re.search(rf"{name}\(\) \{{\n(.*?)\n\}}", script, re.DOTALL)
+    assert match is not None
+    return f"{name}() {{\n{match.group(1)}\n}}"
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    ("none", "keep"),
+    ("unrelated", "keep"),
+    ("keyholder_source", "restart"),
+    ("unit", "restart"),
+    ("first_install", "restart"),
+])
+def test_keyholder_restarts_only_when_it_changes(tmp_path, change, expected):
+    script = Path("update_server.sh").read_text()
+    repo = tmp_path / "repo"
+    (repo / "web_app" / "encryption").mkdir(parents=True)
+    source = repo / "web_app" / "encryption" / "keyholder.py"
+    source.write_text("v1\n")
+    (repo / "other.py").write_text("v1\n")
+
+    def git(*args):
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            cwd=repo, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "previous")
+    previous = git("rev-parse", "HEAD")
+    if change == "keyholder_source":
+        source.write_text("v2\n")
+    if change == "unrelated":
+        (repo / "other.py").write_text("v2\n")
+    git("commit", "-qam", "candidate", "--allow-empty")
+    candidate = git("rev-parse", "HEAD")
+
+    installed_dir = tmp_path / "etc"
+    installed_dir.mkdir()
+    new_unit = tmp_path / "new.service"
+    new_unit.write_text("[Service]\n")
+    if change != "first_install":
+        (installed_dir / "nabicat-keyholder.service").write_text(
+            "[Service]\nChanged=1\n" if change == "unit" else "[Service]\n"
+        )
+
+    sources = re.search(r"KEYHOLDER_SOURCES=\(\n.*?\n\)", script, re.DOTALL).group(0)
+    function = _shell_function(script, "keyholder_needs_restart").replace(
+        "/etc/systemd/system/", f"{installed_dir}/"
+    )
+    program = "\n".join([
+        'sudo() { "$@"; }',
+        'KEYHOLDER_UNIT="nabicat-keyholder.service"',
+        sources,
+        f"PREVIOUS_COMMIT={previous}",
+        f"CANDIDATE_COMMIT={candidate}",
+        function,
+        f'if keyholder_needs_restart "{new_unit}"; then echo restart; else echo keep; fi',
+    ])
+    result = subprocess.run(["bash", "-c", program], cwd=repo, capture_output=True, text=True)
+
+    assert result.stdout.strip() == expected, result.stderr

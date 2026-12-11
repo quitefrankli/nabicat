@@ -27,6 +27,7 @@ class MaintenanceJob:
 
 def get_maintenance_jobs() -> dict[str, MaintenanceJob]:
     # Imported lazily so this module stays importable without loading subapps.
+    from web_app.encryption.maintenance import encrypt_plaintext_data
     from web_app.loft.maintenance import backfill_gallery_thumbnails
 
     jobs = [
@@ -34,6 +35,11 @@ def get_maintenance_jobs() -> dict[str, MaintenanceJob]:
             name="loft-backfill-thumbnails",
             description="Create thumbnails for Loft gallery items uploaded before thumbnails existed.",
             run=backfill_gallery_thumbnails,
+        ),
+        MaintenanceJob(
+            name="encrypt-data",
+            description="Encrypt plaintext files left in encrypted data stores (Todoist, Metrics).",
+            run=encrypt_plaintext_data,
         ),
     ]
     return {job.name: job for job in jobs}

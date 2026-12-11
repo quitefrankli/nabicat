@@ -56,21 +56,21 @@ The Todoist API caches its replay record with `body` encrypted by the key-holder
 - *Alternative:* cache only the status and re-read goals on replay. Rejected: changes replay semantics, because the replay would no longer return the original response.
 
 ### Unlock surfaces
-- **Web:** a `encryption` blueprint (its own templates and static files, per AGENTS.md) provides the admin-only `GET/POST /encryption/unlock` and `POST /encryption/lock`, rate-limited with the existing limiter. Every outcome is logged through `log_event` (`encryption.unlocked`, `encryption.unlock_rejected`, `encryption.locked`).
-- **CLI:** a console script, `keyring`, with `init`, `change-passphrase` and `unlock`. It prompts with `getpass`, so no passphrase appears in arguments or shell history. `init` and `change-passphrase` work on `keyring.json` directly with an atomic write; `unlock` talks to the socket.
+- **Web:** an `encryption` blueprint (its own templates and static files, per AGENTS.md) provides the admin-only `GET/POST /encryption/unlock` and `POST /encryption/lock`, rate-limited with the existing limiter. Every outcome is logged through `log_event` (`encryption.unlocked`, `encryption.unlock_rejected`, `encryption.locked`).
+- **CLI:** a console script, `keyring`, with `init`, `change-passphrase` and `unlock`. It prompts with hidden input, so no passphrase appears in arguments or shell history. It refuses passphrases shorter than the configured minimum. `init` and `change-passphrase` work on `keyring.json` directly with an atomic write; `unlock` talks to the socket.
 
 ### Debug server runs the key-holder in-process
 `server --debug` starts the same key-holder in a background thread, on a socket under the debug data root, with the debug data root's keyring. Tests use the same in-process key-holder on a temporary socket, so they exercise the real protocol end to end.
 - *Alternative:* a fake client in tests. Rejected: it wouldn't cover the protocol or locked behaviour.
 
 ### Deployment restarts the key-holder only when it changed
-`update_server.sh` installs `nabicat-keyholder.service` like the other units. It restarts the service only if the unit text changed, or if `git diff --quiet <live> <candidate> -- web_app/encryption/keyholder.py web_app/encryption/cipher.py` reports a difference.
-- The key-holder imports only those modules and `ConfigManager`, which is read once at start.
-- Rollback restores the unit file and follows the same rule.
+`update_server.sh` installs `nabicat-keyholder.service` like the other units. It restarts the service only if the unit is new or its text changed, or if `git diff --quiet <live> <candidate>` reports a difference in the key-holder's own modules (`keyholder.py`, `cipher.py`, `protocol.py`, `errors.py` under `web_app/encryption/`). Otherwise it only makes sure the service is running.
+- Beyond those modules, the key-holder imports only `ConfigManager` and `log_event`. Changes to those don't restart it: the running process keeps the code it loaded.
+- Rollback restores the unit file. It restarts the key-holder only if the deployment had restarted it, and disables it if the deployment had installed it.
 
 ### Migration job
 `encrypt-data` lives in `web_app/encryption/maintenance.py` and is registered in `web_app/maintenance.py`.
-- For each encrypted store's directory, it finds files without the magic prefix and validates each as its model's JSON.
+- For each encrypted store's directory (`store_directory()`), it finds JSON files without the magic prefix and checks that each is valid JSON.
 - Under `edit_model`'s lock, it re-saves the file encrypted: it reads the raw plaintext directly, bypassing the plaintext rejection.
 - A dry run counts files and makes no changes. It fails if the server is locked.
 

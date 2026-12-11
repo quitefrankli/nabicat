@@ -9,19 +9,32 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import BinaryIO, TextIO, TypeVar
+from typing import BinaryIO, ClassVar, TextIO, TypeVar
 
 from git import Repo
 from pydantic import BaseModel
 
 from web_app.config import ConfigManager
+from web_app.encryption import client as encryption_client
+from web_app.encryption.cipher import is_sealed
+from web_app.encryption.errors import EncryptedDataIntegrityError
 from web_app.users import User, UsersFile
 
 Model = TypeVar("Model", bound=BaseModel)
 
 
+class DataClass(StrEnum):
+    """Whether a store's models are encrypted at rest (see the data-encryption spec)."""
+
+    ENCRYPTED = "encrypted"
+    UNENCRYPTED = "unencrypted"
+
+
 class DataInterface:
+    data_class: ClassVar[DataClass] = DataClass.UNENCRYPTED
+
     def __init__(self) -> None:
         from web_app.redis_client import rmw_lock
 
@@ -43,19 +56,45 @@ class DataInterface:
     def load_model(self, path: Path, model: type[Model]) -> Model | None:
         self._assert_path(path)
         if not path.exists():
+            if self.data_class is DataClass.ENCRYPTED:
+                # Locked behaviour must not depend on whether the user has data yet.
+                encryption_client.require_unlocked()
             return None
-        return model.model_validate_json(path.read_text(encoding="utf-8"))
+        data = path.read_bytes()
+        if self.data_class is DataClass.ENCRYPTED:
+            label = self.store_label(path)
+            if not is_sealed(data):
+                raise EncryptedDataIntegrityError(label)
+            data = encryption_client.decrypt(label, data)
+        return model.model_validate_json(data)
 
     @contextmanager
     def edit_model(self, path: Path, model: type[Model], *, exclude_none: bool = False) -> Iterator[Model]:
         self._assert_path(path)
-        lock_name = f"model:{path.relative_to(self.data_root)}"
-        with self._lock_factory(lock_name):
+        with self._model_lock(path):
             current = self.load_model(path, model) or model()
             before = current.model_dump_json(exclude_none=exclude_none)
             yield current
             if current.model_dump_json(exclude_none=exclude_none) != before:
                 self._save_model(path, current, exclude_none=exclude_none)
+
+    def store_directory(self) -> Path:
+        """The directory holding this store's models; required for encrypted stores."""
+        raise NotImplementedError("Method not overriden")
+
+    def encrypt_plaintext_file(self, path: Path) -> bool:
+        """Seal one plaintext JSON file of this encrypted store; False if already sealed."""
+        self._assert_path(path)
+        with self._model_lock(path):
+            data = path.read_bytes()
+            if is_sealed(data):
+                return False
+            json.loads(data)  # never seal something that is not a model file
+            self.atomic_write(path, encryption_client.encrypt(self.store_label(path), data))
+        return True
+
+    def _model_lock(self, path: Path):
+        return self._lock_factory(f"model:{path.relative_to(self.data_root)}")
 
     def ensure_private_directory(self, path: Path) -> None:
         """Create missing private parents without touching ancestors outside app data."""
@@ -113,7 +152,15 @@ class DataInterface:
         return True
 
     def _save_model(self, path: Path, model: BaseModel, *, exclude_none: bool = False) -> None:
-        self.atomic_write(path, model.model_dump_json(indent=4, exclude_none=exclude_none))
+        data = model.model_dump_json(indent=4, exclude_none=exclude_none).encode()
+        if self.data_class is DataClass.ENCRYPTED:
+            data = encryption_client.encrypt(self.store_label(path), data)
+        self.atomic_write(path, data)
+
+    @staticmethod
+    def store_label(path: Path) -> str:
+        """The path's identity for encryption, stable across data roots and backups."""
+        return path.relative_to(ConfigManager().save_data_path).as_posix()
 
     def _assert_path(self, path: Path) -> None:
         try:
@@ -136,6 +183,10 @@ class DataInterface:
             raise NotImplementedError("Meothd not overriden")
         self.generate_metadata_file(backup_dir)
         self._copy_private_file(self.users_file, backup_dir / "users.json")
+        # Already wrapped by the passphrase; a backup needs it to be restorable.
+        keyring = ConfigManager().encryption.keyring_path
+        if keyring.exists():
+            self._copy_private_file(keyring, backup_dir / keyring.name)
 
     def _backup_subtree(self, src_dir: Path, backup_dir: Path, name: str, *, ignore=None) -> None:
         """Copy a subapp's data subtree into the backup, no-op if it doesn't exist.

@@ -1,12 +1,16 @@
+import base64
 from datetime import datetime
 import hashlib
 import json
+import logging
 
 import flask
 from flask import Blueprint, request
 
 from web_app.extensions import csrf
 from web_app.config import ConfigManager
+from web_app.encryption import client as encryption_client
+from web_app.encryption.errors import EncryptedDataLocked
 from web_app.oauth import bearer_user
 from web_app.redis_client import get_redis
 from web_app.todoist.data_interface import DataInterface, Goal, GoalState
@@ -52,6 +56,19 @@ def _serialize_goal(goal: Goal, all_goals: dict[int, Goal], include_children=Tru
 
 def _error(error: str, message: str, status: int):
     return flask.jsonify(error=error, message=message), status
+
+
+@actions_api.errorhandler(EncryptedDataLocked)
+def _encrypted_data_locked(_exception: EncryptedDataLocked):
+    log_event(
+        "todoist", "todoist.api_locked_request_rejected", level=logging.WARNING,
+        user=flask.g.get("oauth_user"), path=request.path, method=request.method, status=503,
+    )
+    return _error(
+        "encrypted_data_locked",
+        "Goals are encrypted and locked until an admin unlocks the server",
+        503,
+    )
 
 
 def _parse_json():
@@ -116,17 +133,24 @@ def _idempotent(payload: dict, mutation):
                 "A request with this Idempotency-Key is still in progress",
                 409,
             )
-        return flask.jsonify(existing["body"]), existing["status_code"]
+        body = encryption_client.decrypt(redis_key, base64.b64decode(existing["body"]))
+        return flask.jsonify(json.loads(body)), existing["status_code"]
 
     try:
         body, status_code = mutation()
     except Exception:
         redis.delete(redis_key)
         raise
+    try:
+        # Goals are encrypted data, and Redis snapshots to disk.
+        sealed_body = encryption_client.encrypt(redis_key, json.dumps(body).encode())
+    except EncryptedDataLocked:
+        redis.delete(redis_key)
+        raise
     redis.set(redis_key, json.dumps({
         "fingerprint": fingerprint,
         "status": "complete",
-        "body": body,
+        "body": base64.b64encode(sealed_body).decode(),
         "status_code": status_code,
     }), ex=actions.idempotency_ttl_s)
     return flask.jsonify(body), status_code

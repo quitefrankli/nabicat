@@ -1,0 +1,39 @@
+{% extends "root_base.html" %}
+
+{% block page_title %}Encrypted data — NabiCat{% endblock %}
+{% block robots_meta %}<meta name="robots" content="noindex">{% endblock %}
+
+{% block content %}
+<div class="container mt-5 mb-5">
+  <div class="status-page card border-0 shadow-soft mx-auto">
+    {% if state == "unlocked" %}
+    <i class="bi bi-unlock status-page-icon" aria-hidden="true"></i>
+    <h1 class="text-forest">Encrypted data is unlocked</h1>
+    <p class="text-muted mb-4">Todoist and Metrics are available. Locking makes them unavailable until the passphrase is entered again.</p>
+    <form method="post" action="{{ url_for('.lock') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-outline-secondary">Lock</button>
+    </form>
+    {% elif state == "locked" %}
+    <i class="bi bi-lock status-page-icon" aria-hidden="true"></i>
+    <h1 class="text-forest">Encrypted data is locked</h1>
+    <p class="text-muted mb-4">Enter the passphrase to make Todoist and Metrics available.</p>
+    <form method="post" action="{{ url_for('.unlock') }}" class="w-100">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="passphrase" class="form-label visually-hidden">Passphrase</label>
+      <input type="password" class="form-control form-control-lg mb-3" id="passphrase" name="passphrase"
+             placeholder="Passphrase" autocomplete="current-password" required autofocus>
+      <button type="submit" class="btn btn-primary">Unlock</button>
+    </form>
+    {% elif state == "no_keyring" %}
+    <i class="bi bi-key status-page-icon" aria-hidden="true"></i>
+    <h1 class="text-forest">No keyring yet</h1>
+    <p class="text-muted mb-4">Run <code>uv run --locked keyring init</code> on the server to choose a passphrase.</p>
+    {% else %}
+    <i class="bi bi-exclamation-triangle status-page-icon" aria-hidden="true"></i>
+    <h1 class="text-forest">Key-holder not running</h1>
+    <p class="text-muted mb-4">Start <code>nabicat-keyholder.service</code> on the server, then unlock.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

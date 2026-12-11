@@ -9,6 +9,7 @@ import pytest
 @pytest.mark.parametrize(("command", "expected_option"), [
     ("server", "--debug"),
     ("api-helper", "login"),
+    ("keyring", "change-passphrase"),
 ])
 def test_uv_console_scripts(command, expected_option):
     assert shutil.which("uv"), "uv must be installed to run the project commands"

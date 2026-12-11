@@ -5,9 +5,11 @@ from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic import BaseModel
 
 from web_app.config import ConfigManager
-from web_app.data_interface import DataInterface
+from web_app.data_interface import DataClass, DataInterface
+from web_app.encryption.errors import EncryptedDataIntegrityError, EncryptedDataLocked
 from web_app.users import User
 
 
@@ -352,3 +354,48 @@ def test_private_writes_and_backups_ignore_permissive_source_modes(config, tmp_p
         assert stat.S_IMODE(source.stat().st_mode) == config.atomic_write_file_mode
     finally:
         os.umask(previous_umask)
+
+
+class _Record(BaseModel):
+    secret: str = ""
+
+
+class _EncryptedStore(DataInterface):
+    data_class = DataClass.ENCRYPTED
+
+
+def test_encrypted_store_round_trips_without_plaintext_on_disk(config, unlocked_keyholder):
+    store = _EncryptedStore()
+    path = config.save_data_path / "vault" / "alice" / "record.json"
+
+    with store.edit_model(path, _Record) as record:
+        record.secret = "my weight"
+
+    assert b"my weight" not in path.read_bytes()
+    assert store.load_model(path, _Record) == _Record(secret="my weight")
+
+
+def test_encrypted_store_rejects_plaintext_and_moved_files(config, unlocked_keyholder):
+    store = _EncryptedStore()
+    plaintext = config.save_data_path / "vault" / "alice" / "record.json"
+    store.atomic_write(plaintext, data='{"secret": "planted"}')
+    with pytest.raises(EncryptedDataIntegrityError):
+        store.load_model(plaintext, _Record)
+
+    store._save_model(plaintext, _Record(secret="alice's"))
+    moved = config.save_data_path / "vault" / "bob" / "record.json"
+    store.atomic_write(moved, data=plaintext.read_bytes())
+    with pytest.raises(EncryptedDataIntegrityError):
+        store.load_model(moved, _Record)
+
+
+def test_encrypted_store_is_unavailable_while_locked(config, keyholder):
+    with pytest.raises(EncryptedDataLocked):
+        _EncryptedStore()._save_model(config.save_data_path / "vault" / "record.json", _Record())
+
+
+def test_unencrypted_store_writes_plain_json(config):
+    path = config.save_data_path / "plain.json"
+    DataInterface()._save_model(path, _Record(secret="visible"))
+
+    assert b"visible" in path.read_bytes()

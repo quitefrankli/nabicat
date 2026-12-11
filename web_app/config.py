@@ -340,6 +340,42 @@ class TubioConfig:
 
 
 @dataclass
+class EncryptionConfig:
+    """Encryption at rest for encrypted data stores (see the data-encryption spec)."""
+
+    _save_data_path: Callable[[], Path] = field(repr=False)
+    _debug_mode: Callable[[], bool] = field(repr=False)
+    production_socket_path: Path = Path("/run/nabicat-keyholder/keyholder.sock")
+    # Relative to the debug data root's parent, beside (not inside) the data directory.
+    debug_socket_relative_path: str = "run/keyholder.sock"
+    socket_dir_mode: int = 0o700
+    socket_file_mode: int = 0o600
+    keyring_filename: str = "keyring.json"
+    keyring_version: int = 1
+    key_bytes: int = 32
+    nonce_bytes: int = 12
+    argon2_salt_bytes: int = 16
+    argon2_memory_kib: int = 256 * 1024
+    argon2_iterations: int = 3
+    argon2_lanes: int = 4
+    min_passphrase_length: int = 12
+    # Unlock runs Argon2id in the key-holder, so allow well over its cost.
+    client_timeout_s: float = 30.0
+    max_frame_bytes: int = 64 * 1024 * 1024
+    unlock_rate_limit: str = "5 per minute"
+
+    @property
+    def socket_path(self) -> Path:
+        if self._debug_mode():
+            return self._save_data_path().parent / self.debug_socket_relative_path
+        return self.production_socket_path
+
+    @property
+    def keyring_path(self) -> Path:
+        return self._save_data_path() / self.keyring_filename
+
+
+@dataclass
 class TodoistConfig:
     default_page_size: int = 8
     goal_drag_hold_ms: int = 350
@@ -878,6 +914,7 @@ class ConfigManager:
         self.llm = LLMConfig()
         self.tubio = TubioConfig(lambda: self.save_data_path)
         self.todoist = TodoistConfig()
+        self.encryption = EncryptionConfig(lambda: self.save_data_path, lambda: self.debug_mode)
         self.gpt_actions = GPTActionsConfig()
         self.dev = DevConfig()
         self.crosswords = CrosswordsConfig()

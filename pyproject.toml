@@ -41,6 +41,7 @@ dependencies = [
 [project.scripts]
 server = "web_app.__main__:cli_start"
 api-helper = "scripts.api_helper:cli"
+keyring = "web_app.encryption.cli:cli"
 
 [build-system]
 requires = ["setuptools>=80"]
