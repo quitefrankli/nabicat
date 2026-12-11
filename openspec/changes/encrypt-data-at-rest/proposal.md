@@ -6,7 +6,7 @@ Todoist goals and Metrics data are personal records, but today they sit on the p
 
 ## What Changes
 
-- **Data classification**: every data store is either *encrypted* or *unencrypted*. Todoist goals and Metrics data are encrypted. Everything else stays unencrypted and is stored as it is today: users, Tubio, Loft and File Store. Sentinel and JHunt are being sunset and stay unencrypted.
+- **Data classification**: every data store is either *encrypted* or *unencrypted*. Todoist goals and Metrics data are encrypted. Everything else stays unencrypted and is stored as it is today: users, Tubio, Loft and File Store.
 - **Encryption at rest**: encrypted data is written only in encrypted form, so tampering is detected. It is never written or cached to disk or Redis in plaintext, including in backups and in the Todoist API's idempotency replay cache.
 - **Admin passphrase**: a random data key is stored only wrapped by a key derived from a passphrase the admin chooses. The admin initialises and changes the passphrase on the server. The passphrase is never stored or logged.
 - **Locked and unlocked states**: the server starts locked after every boot. An admin unlocks it from an admin-only web page, or from the server's command line, and can lock it again at any time. Unlock attempts are rate-limited and audited.
@@ -32,4 +32,4 @@ Todoist goals and Metrics data are personal records, but today they sit on the p
 - **Development**: the debug server has its own keyring and passphrase. Production data synced to a development machine stays encrypted and needs the production passphrase.
 - **Dependencies**: none new. Argon2id and AES-GCM come from the existing `cryptography` dependency.
 - **Docs**: `AGENTS.md` (how stores declare their classification), and the Todoist and Metrics READMEs.
-- **Out of scope**: per-user passwords, per-user keys, rotating the data key, and encrypting Tubio, Loft, File Store, users, Sentinel or JHunt data.
+- **Out of scope**: per-user passwords, per-user keys, rotating the data key, and encrypting Tubio, Loft, File Store, or users data.

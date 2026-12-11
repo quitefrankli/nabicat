@@ -343,8 +343,6 @@ for timer_name in "${SCHEDULED_JOB_TIMER_NAMES[@]}"; do
 done
 
 install_runtime_requirements
-sudo "$PYTHON_BIN" -m playwright install-deps chromium
-"$PYTHON_BIN" -m playwright install chromium
 sudo apt-get install -y redis-server
 sudo systemctl enable --now redis-server
 

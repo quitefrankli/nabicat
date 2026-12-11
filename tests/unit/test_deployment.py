@@ -14,7 +14,7 @@ from web_app.config import ConfigManager, EncryptionConfig
 def test_nginx_forwards_original_https_scheme():
     nginx_config = Path("nabicat.conf").read_text()
 
-    assert nginx_config.count("proxy_set_header X-Forwarded-Proto $scheme;") == 3
+    assert nginx_config.count("proxy_set_header X-Forwarded-Proto $scheme;") == 2
 
 
 def test_nginx_gives_files_their_own_rate_limit_budget():
@@ -80,7 +80,7 @@ def test_local_apps_share_build_version_and_static_cache(client):
     worker_source = client.get("/service-worker.js").text
     assert "__NABICAT_" not in worker_source
     assert '"/tubio/audio/"' in worker_source
-    for app_id in ("sentinel",):
+    for app_id in ("loft",):
         assert app_id in web_app.__main__.app.blueprints
         assert f'"/{app_id}/static/"' in worker_source
         values = {}
@@ -336,11 +336,6 @@ def test_deployment_loads_scheduled_config_from_candidate_before_reconciling():
     assert 'print(config.gunicorn_worker_class)' in script
     assert 'print(config.gunicorn_threads)' in script
     assert '--worker-class ${GUNICORN_WORKER_CLASS} --threads ${GUNICORN_THREADS}' in script
-    nginx = Path("nabicat.conf").read_text()
-    event_location = nginx.split("location = /jhunt-ui/api/events {", 1)[1].split("}", 1)[0]
-    assert "proxy_buffering off;" in event_location
-    assert "proxy_cache off;" in event_location
-    assert "proxy_read_timeout 45s;" in event_location
 
 
 def test_deployment_installs_persistent_scheduled_job_timers():

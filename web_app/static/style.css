@@ -716,24 +716,6 @@ h6 {
   background: linear-gradient(135deg, var(--hw-forest) 0%, #1b2a24 100%);
 }
 
-.app-icon-sentinel {
-  background: linear-gradient(135deg, var(--hw-sage) 0%, var(--hw-gold) 100%);
-}
-
-.app-icon-jhunt {
-  background: var(--hw-gradient-sage);
-}
-
-.app-disabled {
-  pointer-events: none;
-  cursor: default;
-}
-
-.app-disabled .home-app-card {
-  opacity: 0.45;
-  filter: grayscale(0.6);
-}
-
 .cache-info-card {
   display: none;
 }
