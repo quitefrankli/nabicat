@@ -225,9 +225,6 @@ def api_backup():
     for data_interface_class in data_interfaces:
         data_interface_class().backup_data(backup_dir)
 
-    # TODO: zip the backup and upload to s3
-    # self.data_syncer.upload_file(new_backup)
-
     log_event(
         "api", "api.backup_completed",
         user=request_body.get("username"),

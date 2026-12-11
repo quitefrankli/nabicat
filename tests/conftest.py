@@ -10,12 +10,10 @@ def _isolated_runtime(monkeypatch, tmp_path):
     import web_app.redis_client as redis_client
     from web_app.auth import limiter
     from web_app.config import ConfigManager
-    from web_app.data_interface import DataSyncer
 
     monkeypatch.setattr(redis_client, "_client", fakeredis.FakeRedis())
     monkeypatch.setattr(limiter, "enabled", False)
     monkeypatch.setattr(ConfigManager, "_instance", None)
-    monkeypatch.setattr(DataSyncer, "_instance", None)
     config = ConfigManager()
     monkeypatch.setattr(config, "debug_mode", False)
     monkeypatch.setattr(config, "production_data_root", tmp_path / "production")

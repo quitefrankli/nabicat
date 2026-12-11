@@ -26,7 +26,7 @@ def login():
     
     username = from_req('username')
     password = from_req('password')
-    user = DataInterface().load_users_local().get(username)
+    user = DataInterface().load_users().get(username)
     authenticated = user is not None and user.verify_password(password)
 
     if authenticated:

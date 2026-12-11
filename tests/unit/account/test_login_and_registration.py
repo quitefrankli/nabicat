@@ -17,7 +17,7 @@ class TestLoginRoute:
             password='testpass',
             folder='folder1',
         )
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         response = client.post(
             '/account/login',
@@ -45,7 +45,7 @@ class TestLoginRoute:
             password=stored_password,
             folder='legacy-folder',
         )
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         response = client.post(
             '/account/login',
@@ -71,7 +71,7 @@ class TestLoginRoute:
             folder='folder1',
         )
         original_hash = user.password
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         response = client.post(
             '/account/login',

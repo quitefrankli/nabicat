@@ -168,11 +168,7 @@ class TestSurpriseCleanup:
         backup_dir = tmp_path / "backup"
         data.backup_data(backup_dir)
 
-        backed_up = data.load_model(
-            backup_dir / "tubio" / "metadata.json",
-            Metadata,
-            sync=False,
-        )
+        backed_up = data.load_model(backup_dir / "tubio" / "metadata.json", Metadata)
         assert set(backed_up.audios) == {101}
         assert backed_up.get_user("alice").get_surprise_playlist() is None
 

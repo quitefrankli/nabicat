@@ -269,7 +269,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
 
     def _read_meta_store(self) -> MetaStore:
         """Read-only load. For mutations use edit_meta() so the write is locked."""
-        return self.load_model(self.meta_file, MetaStore, sync=False) or MetaStore()
+        return self.load_model(self.meta_file, MetaStore) or MetaStore()
 
     def edit_meta(self):
         """Transactional edit of the shared meta.json.

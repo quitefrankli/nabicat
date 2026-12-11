@@ -13,7 +13,6 @@ def token_client(monkeypatch, tmp_path):
     config = ConfigManager()
     monkeypatch.setattr(config, "debug_mode", False)
     monkeypatch.setattr(config, "production_data_root", tmp_path)
-    monkeypatch.setattr(config, "use_offline_syncer", True)
     with DataInterface().edit_users() as users:
         users.root = [User.create(username="admin", password="pass", folder="admin", is_admin=True)]
     app = Flask(__name__)
