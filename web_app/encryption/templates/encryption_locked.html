@@ -1,0 +1,23 @@
+{% extends "root_base.html" %}
+
+{% block page_title %}Encrypted data is locked — NabiCat{% endblock %}
+{% block robots_meta %}<meta name="robots" content="noindex">{% endblock %}
+
+{% block content %}
+<div class="container mt-5 mb-5">
+  <div class="status-page card border-0 shadow-soft mx-auto">
+    <i class="bi bi-lock status-page-icon" aria-hidden="true"></i>
+    <p class="status-page-code">Error 503</p>
+    <h1 class="text-forest">Encrypted data is locked</h1>
+    <p class="text-muted mb-4">This page uses encrypted data, which stays unavailable until an admin unlocks the server. Everything else on NabiCat works as usual.</p>
+    <div class="d-flex gap-2 flex-wrap justify-content-center">
+      {% if current_user.is_authenticated and current_user.is_admin %}
+      <a href="{{ url_for('encryption_api.unlock_page') }}" class="btn btn-primary">Unlock</a>
+      {% else %}
+      <a href="" class="btn btn-primary">Try again</a>
+      {% endif %}
+      <a href="{{ url_for('home') }}" class="btn btn-outline-secondary">Home</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -22,6 +22,7 @@ def register_all_blueprints(app):
     from web_app.simulations import simulations_api
     from web_app.oauth import oauth_api
     from web_app.todoist.api import actions_api
+    from web_app.encryption.routes import encryption_api
     from infer.web import blueprint as infer_blueprint
 
     blueprints = [
@@ -42,6 +43,7 @@ def register_all_blueprints(app):
         simulations_api,
         oauth_api,
         actions_api,
+        encryption_api,
     ]
 
     for blueprint in blueprints:

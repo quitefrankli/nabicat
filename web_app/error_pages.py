@@ -33,7 +33,7 @@ _ERROR_COPY = {
 }
 
 
-def _is_page_navigation() -> bool:
+def is_page_navigation() -> bool:
     # Browsers list text/html explicitly only for page loads.
     return (
         any(value == "text/html" for value, _ in request.accept_mimetypes)
@@ -43,7 +43,7 @@ def _is_page_navigation() -> bool:
 
 
 def http_error_response(error: HTTPException):
-    if error.code is None or error.code < 400 or not _is_page_navigation():
+    if error.code is None or error.code < 400 or not is_page_navigation():
         return error.get_response()
     copy = _ERROR_COPY.get(error.code) or ErrorCopy(
         error.name, "Something went wrong with this page.", "bi-exclamation-circle",

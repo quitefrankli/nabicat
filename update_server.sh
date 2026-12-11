@@ -79,6 +79,16 @@ done
 PREVIOUS_JOB_SPECS=("${SCHEDULED_JOB_SPECS[@]}")
 PREVIOUS_JOB_SERVICE_UNIT="$SCHEDULED_JOB_SERVICE_UNIT"
 FLOCK_BIN=$(which flock)
+# The key-holder keeps the data key in memory only, so restarting it locks
+# encrypted data. Deployments restart it only when its unit or code changes.
+KEYHOLDER_UNIT="nabicat-keyholder.service"
+KEYHOLDER_SOURCES=(
+    web_app/encryption/keyholder.py
+    web_app/encryption/cipher.py
+    web_app/encryption/protocol.py
+    web_app/encryption/errors.py
+)
+KEYHOLDER_RESTARTED=0
 
 CANDIDATE_COMMIT=$(git rev-parse origin/main)
 
@@ -173,6 +183,27 @@ enable_restored_scheduled_job_timers() {
     done
 }
 
+keyholder_needs_restart() {
+    local new_unit="$1"
+    sudo test -f "/etc/systemd/system/${KEYHOLDER_UNIT}" || return 0
+    sudo cmp -s "$new_unit" "/etc/systemd/system/${KEYHOLDER_UNIT}" || return 0
+    ! git diff --quiet "$PREVIOUS_COMMIT" "$CANDIDATE_COMMIT" -- "${KEYHOLDER_SOURCES[@]}"
+}
+
+restore_keyholder_unit() {
+    if [[ -f "${BACKUP_DIR}/${KEYHOLDER_UNIT}.missing" ]]; then
+        sudo systemctl disable --now "$KEYHOLDER_UNIT" || true
+    fi
+    restore_system_file "/etc/systemd/system/${KEYHOLDER_UNIT}" "$KEYHOLDER_UNIT"
+}
+
+restart_restored_keyholder() {
+    if [[ "$KEYHOLDER_RESTARTED" -eq 1 && ! -f "${BACKUP_DIR}/${KEYHOLDER_UNIT}.missing" ]]; then
+        sudo systemctl restart "$KEYHOLDER_UNIT"
+        deploy_log "key-holder restarted for rollback; encrypted data is locked until an admin unlocks it"
+    fi
+}
+
 wait_for_commit() {
     local url="$1"
     local expected="$2"
@@ -209,10 +240,12 @@ rollback() {
         restore_system_file /etc/systemd/system/nabicat.service nabicat.service
         restore_system_file /etc/systemd/system/meridian.service meridian.service
         restore_scheduled_job_units
+        restore_keyholder_unit
         sudo nginx -t
         sudo systemctl daemon-reload
         sudo systemctl reload nginx
         sudo systemctl restart meridian.service nabicat.service
+        restart_restored_keyholder
         if wait_for_commit "http://127.0.0.1:5000/api/health" "$PREVIOUS_COMMIT"; then
             enable_restored_scheduled_job_timers
             deploy_log "rollback recovered ${PREVIOUS_COMMIT}"
@@ -232,6 +265,7 @@ trap rollback ERR
 backup_system_file /etc/nginx/conf.d/nabicat.conf nginx.conf
 backup_system_file /etc/systemd/system/nabicat.service nabicat.service
 backup_system_file /etc/systemd/system/meridian.service meridian.service
+backup_system_file "/etc/systemd/system/${KEYHOLDER_UNIT}" "$KEYHOLDER_UNIT"
 
 backup_system_file "/etc/systemd/system/${SCHEDULED_JOB_SERVICE_UNIT}" "$SCHEDULED_JOB_SERVICE_UNIT"
 for timer_name in "${SCHEDULED_JOB_TIMER_NAMES[@]}"; do
@@ -336,6 +370,7 @@ USER_NAME=$(whoami)
 MERIDIAN_BIN=$(which meridian)
 NABICAT_UNIT="${BACKUP_DIR}/nabicat.service.new"
 MERIDIAN_UNIT="${BACKUP_DIR}/meridian.service.new"
+KEYHOLDER_UNIT_FILE="${BACKUP_DIR}/${KEYHOLDER_UNIT}.new"
 SCHEDULED_JOB_SERVICE_FILE="${BACKUP_DIR}/${SCHEDULED_JOB_SERVICE_UNIT}.new"
 
 cat >"$NABICAT_UNIT" <<EOF
@@ -373,6 +408,28 @@ User=${USER_NAME}
 WorkingDirectory=/home/${USER_NAME}
 Environment="PATH=${PATH}"
 ExecStart=${MERIDIAN_BIN}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat >"$KEYHOLDER_UNIT_FILE" <<EOF
+[Unit]
+Description=Nabicat key-holder for encrypted data
+After=network.target
+
+[Service]
+Type=simple
+User=${USER_NAME}
+UMask=${PRIVATE_DATA_UMASK}
+WorkingDirectory=${PROJECT_DIR}
+Environment="PATH=${PATH}"
+ExecStart=${PYTHON_BIN} -m web_app.encryption.keyholder
+RuntimeDirectory=nabicat-keyholder
+RuntimeDirectoryMode=0700
+LimitCORE=0
 Restart=always
 RestartSec=3
 
@@ -418,6 +475,11 @@ sudo cp nabicat.conf /etc/nginx/conf.d/
 sudo nginx -t
 sudo systemctl reload nginx
 
+RESTART_KEYHOLDER=0
+if keyholder_needs_restart "$KEYHOLDER_UNIT_FILE"; then
+    RESTART_KEYHOLDER=1
+fi
+sudo cp "$KEYHOLDER_UNIT_FILE" "/etc/systemd/system/${KEYHOLDER_UNIT}"
 sudo cp "$NABICAT_UNIT" /etc/systemd/system/nabicat.service
 sudo cp "$MERIDIAN_UNIT" /etc/systemd/system/meridian.service
 sudo cp "$SCHEDULED_JOB_SERVICE_FILE" "/etc/systemd/system/${SCHEDULED_JOB_SERVICE_UNIT}"
@@ -425,7 +487,14 @@ for timer_name in "${SCHEDULED_JOB_TIMER_NAMES[@]}"; do
     sudo cp "${BACKUP_DIR}/${timer_name}.new" "/etc/systemd/system/${timer_name}"
 done
 sudo systemctl daemon-reload
-sudo systemctl enable meridian.service nabicat.service
+sudo systemctl enable meridian.service nabicat.service "$KEYHOLDER_UNIT"
+if [[ "$RESTART_KEYHOLDER" -eq 1 ]]; then
+    KEYHOLDER_RESTARTED=1
+    sudo systemctl restart "$KEYHOLDER_UNIT"
+    deploy_log "key-holder restarted; encrypted data is locked until an admin unlocks it"
+else
+    sudo systemctl start "$KEYHOLDER_UNIT"
+fi
 
 sudo systemctl restart meridian.service nabicat.service
 

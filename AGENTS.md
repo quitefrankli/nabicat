@@ -66,3 +66,11 @@ JSON data files are read → mutated → written back within a request. Two work
 - Every data-writing subapp exposes a typed thin wrapper over `edit_model`; see its README for the wrapper name. Use these for **all writes**; use plain load/get methods only for read-only paths. Do **not** call bare save methods for read-modify-write.
 - **Gotcha — no nested `edit_*` on the same file**: a nested call re-loads from disk and would miss the outer block's uncommitted mutations. Mutate the already-yielded model directly instead of calling another `edit_*`/`write_*` inside the block.
 - On-disk formats are preserved by Pydantic field aliases + `serialize_by_alias=True` (e.g. `User.id` ↔ `username`, `PostMeta.template_data` ↔ `template-data`), so no data migration was needed.
+
+## Encrypted data stores
+
+Which data is encrypted at rest, and how locking behaves, is specified in `openspec/specs/data-encryption/spec.md`.
+
+- Every data interface declares `data_class` (`DataClass.ENCRYPTED` or `DataClass.UNENCRYPTED`, the default). `load_model` and `_save_model` encrypt and decrypt encrypted stores through the key-holder (`web_app/encryption/`), so encrypted stores must go through them: never read or write their files directly, and never cache their contents in plaintext (seal anything cached with `web_app.encryption.client.encrypt`).
+- Encrypted stores raise `EncryptedDataLocked` while the server is locked. App-wide handlers turn it into the locked page or a 503; JSON APIs map it to their own error shape.
+- The key-holder runs as `nabicat-keyholder.service`; the debug server runs its own in-process. Manage the passphrase with `uv run --locked keyring` (`init`, `change-passphrase`, `unlock`; add `--debug` for the debug data root). Keep an offline copy of the passphrase: without it, encrypted data and every backup of it are unrecoverable.

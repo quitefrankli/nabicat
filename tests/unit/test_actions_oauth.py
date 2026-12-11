@@ -317,7 +317,7 @@ def test_actions_validate_filters_pagination_scope_and_missing_goal(
 
 
 def test_actions_create_update_complete_and_log_are_idempotent(
-        client, oauth_config, oauth_user):
+        client, oauth_config, oauth_user, unlocked_keyholder):
     response = _authorize(client, oauth_user)
     code = response.location.split("code=", 1)[1].split("&", 1)[0]
     access_token = _exchange(client, code).get_json()["access_token"]
@@ -377,10 +377,39 @@ def test_actions_create_update_complete_and_log_are_idempotent(
     assert logged.get_json()["goal"]["description"].endswith(
         "Implemented the write endpoints\n----------"
     )
+    cached = b"".join(get_redis().get(key) for key in get_redis().keys("nabicat:todoist:idempotency:*"))
+    assert b"Ship" not in cached
+
+    unlocked_keyholder.lock()
+    headers["Idempotency-Key"] = "request-1"
+    locked_replay = client.post(
+        "/actions/todoist/goals",
+        headers=headers,
+        json={
+            "name": "Ship API",
+            "description": "Initial scope",
+            "planned_completion_date": "2026-08-01T09:30:00",
+        },
+    )
+    assert locked_replay.status_code == 503
+    assert locked_replay.get_json()["error"] == "encrypted_data_locked"
+
+
+def test_actions_return_locked_error_while_locked(client, oauth_config, oauth_user, keyholder):
+    response = _authorize(client, oauth_user)
+    code = response.location.split("code=", 1)[1].split("&", 1)[0]
+    access_token = _exchange(client, code).get_json()["access_token"]
+
+    listed = client.get(
+        "/actions/todoist/goals", headers={"Authorization": f"Bearer {access_token}"}
+    )
+
+    assert listed.status_code == 503
+    assert listed.get_json()["error"] == "encrypted_data_locked"
 
 
 def test_action_writes_return_structured_validation_and_idempotency_errors(
-        client, oauth_config, oauth_user):
+        client, oauth_config, oauth_user, unlocked_keyholder):
     response = _authorize(client, oauth_user)
     code = response.location.split("code=", 1)[1].split("&", 1)[0]
     access_token = _exchange(client, code).get_json()["access_token"]

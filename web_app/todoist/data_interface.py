@@ -7,7 +7,7 @@ from enum import Enum
 from pydantic import BaseModel, Field
 
 from web_app.users import User
-from web_app.data_interface import DataInterface as BaseDataInterface
+from web_app.data_interface import DataClass, DataInterface as BaseDataInterface
 from web_app.config import ConfigManager
 
 
@@ -36,6 +36,8 @@ class Goals(BaseModel):
 
 
 class DataInterface(BaseDataInterface):
+    data_class = DataClass.ENCRYPTED
+
     def __init__(self) -> None:
         super().__init__()
         self.todoist_data_directory = ConfigManager().save_data_path / "todoist"
@@ -51,6 +53,9 @@ class DataInterface(BaseDataInterface):
         (only if changed). Callers perform just the in-memory mutation.
         """
         return self.edit_model(self._get_goals_file(user), Goals, exclude_none=True)
+
+    def store_directory(self) -> Path:
+        return self.todoist_data_directory
 
     def backup_data(self, backup_dir: Path) -> None:
         self._backup_subtree(self.todoist_data_directory, backup_dir, "todoist")

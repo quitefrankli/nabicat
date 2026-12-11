@@ -87,6 +87,12 @@ function run_server_side()
 		sudo cp nabicat.conf /etc/nginx/conf.d/
 	}
 
+	# The key-holder keeps the data key in memory; swap could page it to disk.
+	if [ -n "$(swapon --noheadings)" ]; then
+		echo "Swap is active: disable it before installing the key-holder"
+		exit 1
+	fi
+
 	sudo apt update
 	sudo apt install -y nginx ffmpeg nodejs npm redis-server curl unzip
 	sudo npm install -g @rynfar/meridian @anthropic-ai/claude-code

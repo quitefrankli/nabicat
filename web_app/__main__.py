@@ -4,6 +4,7 @@ from werkzeug.serving import is_running_from_reloader
 
 from web_app.app import app
 from web_app.config import ConfigManager
+from web_app.encryption import keyholder
 from web_app.logging_utils import configure_logging, log_event
 from web_app.redis_client import ensure_local_redis
 
@@ -30,6 +31,9 @@ def cli_start(
     mode = "debug" if debug else "development"
     if not debug or is_running_from_reloader():
         log_event("system", "server.started", llm_source=cfg.llm.api_source, mode=mode)
+    if debug and is_running_from_reloader():
+        # Only the serving child needs it; production runs nabicat-keyholder.service.
+        keyholder.start(cfg.encryption.socket_path, cfg.encryption.keyring_path)
     # Under --debug, Werkzeug's reloader re-execs this whole module in a child
     # process, so everything from here up runs twice: once in the supervising
     # parent and once in the serving child (WERKZEUG_RUN_MAIN=true). The parent
