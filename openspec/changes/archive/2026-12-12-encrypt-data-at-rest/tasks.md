@@ -40,7 +40,7 @@
 
 ## 8. Integration
 
-- [ ] 8.1 Run `uv run --locked pytest tests/unit -q -m "not ffmpeg"` and `openspec validate encrypt-data-at-rest --strict`, and confirm both pass.
+- [x] 8.1 Run `uv run --locked pytest tests/unit -q -m "not ffmpeg"` and `openspec validate encrypt-data-at-rest --strict`, and confirm both pass.
 
 ## Workflow follow-up
 

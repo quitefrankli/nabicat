@@ -55,3 +55,14 @@ A scheduled CI workflow SHALL check daily for a newer stable yt-dlp release. Whe
 #### Scenario: New yt-dlp release
 - **WHEN** a newer stable yt-dlp is published and the tests pass with it
 - **THEN** the updated requirement and lockfile are committed to `main` and await a normal deployment
+
+### Requirement: Deployments keep encrypted data unlocked
+A deployment SHALL NOT restart the key-holding service unless the deployment changes that service's code or unit, so a routine deployment or rollback leaves the server's lock state unchanged. A deployment that does restart it SHALL log that the server is locked and needs unlocking.
+
+#### Scenario: Routine deployment
+- **WHEN** a deployment that does not change the key-holding service completes while the server is unlocked
+- **THEN** the server is still unlocked
+
+#### Scenario: Key-holding service changed
+- **WHEN** a deployment changes the key-holding service
+- **THEN** the service is restarted, the server is locked, and the deployment logs that an unlock is required

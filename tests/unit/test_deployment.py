@@ -31,12 +31,12 @@ def test_synchronous_app_requests_have_aligned_proxy_and_worker_timeouts():
     nginx_config = Path("nabicat.conf").read_text()
     config = ConfigManager()
 
-    assert config.gunicorn_request_timeout_s == 720
-    assert config.gunicorn_graceful_timeout_s == 720
+    assert config.gunicorn_request_timeout_s == 300
+    assert config.gunicorn_graceful_timeout_s == 300
     for directive in (
-        "proxy_connect_timeout 720;",
-        "proxy_send_timeout 720;",
-        "proxy_read_timeout 720;",
+        "proxy_connect_timeout 300;",
+        "proxy_send_timeout 300;",
+        "proxy_read_timeout 300;",
     ):
         assert nginx_config.count(directive) == 1
 

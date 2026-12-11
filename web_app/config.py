@@ -560,8 +560,8 @@ class ConfigManager:
         self.gunicorn_workers = 4
         self.gunicorn_worker_class = "gthread"
         self.gunicorn_threads = 8
-        self.gunicorn_request_timeout_s = 720
-        self.gunicorn_graceful_timeout_s = 720
+        self.gunicorn_request_timeout_s = 300
+        self.gunicorn_graceful_timeout_s = 300
         self.deployment_canary_port = 5001
         self.deployment_health_attempts = 30
         self.deployment_health_interval_s = 1
