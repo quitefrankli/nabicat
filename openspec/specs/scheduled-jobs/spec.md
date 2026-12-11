@@ -23,11 +23,15 @@ A scheduled job SHALL take the same lock as deployments, so a job that becomes d
 - **THEN** the job starts only after the deployment releases the lock
 
 ### Requirement: Backup
-The backup job SHALL back up the core data and the data of every subapp into a new backup directory.
+The backup job SHALL back up the core data and the data of every subapp into a new backup directory. If the backup fails, it SHALL email the alert address with the error and end in failure. When it fails because encrypted data is locked, the email SHALL say to unlock the server and rerun the backup.
 
 #### Scenario: Weekly backup
 - **WHEN** the backup job runs
 - **THEN** a new backup directory contains the core data and every registered subapp's data
+
+#### Scenario: Backup while locked
+- **WHEN** the backup job runs while encrypted data is locked
+- **THEN** a failure alert email saying to unlock and rerun is sent, and the job ends in failure
 
 ### Requirement: Download health check alerts
 The download health check SHALL download a configured test video's audio and email the alert address the result, whether it passed or failed. A missing or empty download SHALL count as a failure.
