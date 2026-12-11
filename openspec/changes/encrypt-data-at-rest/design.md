@@ -86,7 +86,7 @@ The Todoist API caches its replay record with `body` encrypted by the key-holder
 ## Migration Plan
 
 1. Deploy. The key-holder unit is installed and starts locked, with no keyring yet. Todoist and Metrics show the locked page.
-2. On the server, run `uv run --locked keyring init` and choose the passphrase. Keep an offline copy.
+2. On the server, run `.venv/bin/keyring init` in the production checkout and choose the passphrase. Don't use `uv run`, which would sync the running environment. Keep an offline copy.
 3. Unlock through the web page (or `keyring unlock`).
 4. Run the `encrypt-data` maintenance job as a dry run, then apply it. Todoist and Metrics work again.
 5. On the debug server, initialise a separate debug keyring.

@@ -64,6 +64,8 @@ class DataInterface:
         if self.data_class is DataClass.ENCRYPTED:
             label = self.store_label(path)
             if not is_sealed(data):
+                # Before migration, plaintext files must read as locked, not tampered.
+                encryption_client.require_unlocked()
                 raise EncryptedDataIntegrityError(label)
             data = encryption_client.decrypt(label, data)
         return model.model_validate_json(data)

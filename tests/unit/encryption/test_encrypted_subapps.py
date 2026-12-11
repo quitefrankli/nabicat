@@ -92,3 +92,11 @@ def test_tampered_file_is_rejected_and_logged(client, user, unlocked_keyholder, 
 
     assert client.get("/metrics/", headers=PAGE).status_code == 500
     assert "encryption.integrity_failed" in caplog.text
+
+
+def test_unmigrated_data_reads_as_locked_until_unlocked(client, user, keyholder):
+    _goals_file().parent.mkdir(parents=True)
+    _goals_file().write_text('{"goals": {}}')
+
+    assert client.get("/todoist/", headers=PAGE).status_code == 503
+    assert _goals_file().read_text() == '{"goals": {}}'
