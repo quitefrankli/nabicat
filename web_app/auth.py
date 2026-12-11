@@ -122,7 +122,7 @@ def authenticate_user(username: str, password: str, require_admin: bool = True) 
     if not username or not password:
         return False
 
-    user = DataInterface().load_users_local().get(username)
+    user = DataInterface().load_users().get(username)
     return user is not None and user.verify_password(password) and (
         not require_admin or user.is_admin
     )

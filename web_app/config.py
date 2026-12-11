@@ -621,7 +621,6 @@ class ConfigManager:
             return
 
         self._initialized = True
-        self.use_offline_syncer = True
         self.deno_version = "v2.3.3"
         self.metrics_chart_default_months = 3
         self.debug_mode = False
@@ -781,7 +780,6 @@ class ConfigManager:
         self.app_data_dir_mode = 0o700
         self.private_data_umask = 0o077
         self.app_user_folder_pattern = r"[a-z0-9][a-z0-9._-]*"
-        self.data_sync_bucket_name = "todoist"
         self.atomic_write_file_mode = 0o600
         self.atomic_write_chunk_size = 1024 * 1024
         self.random_string_length = 10

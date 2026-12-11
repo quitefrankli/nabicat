@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import random
 import shutil
@@ -13,87 +12,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, TypeVar
 
-import boto3
-from botocore.exceptions import ClientError
 from git import Repo
 from pydantic import BaseModel
 
 from web_app.config import ConfigManager
-from web_app.logging_utils import log_event
 from web_app.users import User, UsersFile
 
 Model = TypeVar("Model", bound=BaseModel)
-
-
-class _S3Client:
-    def __init__(self) -> None:
-        ACCESS_KEY = os.environ["AWS_ACCESS_KEY_ID"]
-        SECRET_ACCESS_KEY = os.environ["AWS_SECRET_ACCESS_KEY"]
-        self.s3_client = boto3.client('s3', 
-                                      aws_access_key_id=ACCESS_KEY, 
-                                      aws_secret_access_key=SECRET_ACCESS_KEY)
-
-    @staticmethod
-    def _get_s3_path(file: Path) -> str:
-        return str(file.relative_to(ConfigManager().save_data_path).as_posix())
-
-    def download_file(self, file: Path) -> None:
-        log_event(
-            "storage", "storage.s3_download_started",
-            source=self._get_s3_path(file), destination=str(file),
-        )
-        if not file.parent.exists():
-            DataInterface().ensure_private_directory(file.parent)
-        try:
-            bucket = ConfigManager().data_sync_bucket_name
-            self.s3_client.download_file(bucket, self._get_s3_path(file), str(file))
-            file.chmod(ConfigManager().app_data_file_mode)
-        except ClientError as e:
-            if e.response['Error']['Code'] == "404":
-                log_event(
-                    "storage", "storage.s3_file_missing",
-                    level=logging.WARNING, path=str(file),
-                )
-            else:
-                raise
-
-    def upload_file(self, file: Path) -> None:
-        log_event(
-            "storage", "storage.s3_upload_started",
-            source=str(file), destination=self._get_s3_path(file),
-        )
-        bucket = ConfigManager().data_sync_bucket_name
-        self.s3_client.upload_file(str(file), bucket, self._get_s3_path(file))
-
-class _OfflineClient:
-    def download_file(self, file: Path) -> None:
-        pass
-
-    def upload_file(self, file: Path) -> None:
-        pass
-
-class DataSyncer:
-    _instance: DataSyncer | None = None
-
-    @classmethod
-    def instance(cls) -> 'DataSyncer':
-        if cls._instance is None:
-            config = ConfigManager()
-            if config.use_offline_syncer:
-                cls._instance = DataSyncer(_OfflineClient())
-            else:
-                cls._instance = DataSyncer(_S3Client())
-
-        return cls._instance
-    
-    def __init__(self, client: _S3Client | _OfflineClient) -> None:
-        self.client = client
-
-    def download_file(self, file: Path) -> None:
-        self.client.download_file(file)
-
-    def upload_file(self, file: Path) -> None:
-        self.client.upload_file(file)
 
 
 class DataInterface:
@@ -102,7 +27,6 @@ class DataInterface:
 
         config = ConfigManager()
         self.data_root = config.save_data_path.parent
-        self.data_syncer = DataSyncer.instance()
         self._lock_factory = rmw_lock
         self.backups_directory = config.save_data_path.parent / "backups"
         self.users_file = config.save_data_path / "users.json"
@@ -116,10 +40,8 @@ class DataInterface:
             raise ValueError("user folder must be a safe path component")
         return self._safe_path(self.data_root / user.folder, parts)
 
-    def load_model(self, path: Path, model: type[Model], *, sync: bool = True) -> Model | None:
+    def load_model(self, path: Path, model: type[Model]) -> Model | None:
         self._assert_path(path)
-        if sync:
-            self.data_syncer.download_file(path)
         if not path.exists():
             return None
         return model.model_validate_json(path.read_text(encoding="utf-8"))
@@ -129,7 +51,7 @@ class DataInterface:
         self._assert_path(path)
         lock_name = f"model:{path.relative_to(self.data_root)}"
         with self._lock_factory(lock_name):
-            current = self.load_model(path, model, sync=False) or model()
+            current = self.load_model(path, model) or model()
             before = current.model_dump_json(exclude_none=exclude_none)
             yield current
             if current.model_dump_json(exclude_none=exclude_none) != before:
@@ -240,12 +162,7 @@ class DataInterface:
 
     def load_users(self) -> dict[str, User]:
         """Read-only load. For mutations use edit_users() so the write is locked."""
-        self.data_syncer.download_file(self.users_file)
-        return self.load_users_local()
-
-    def load_users_local(self) -> dict[str, User]:
-        """Read the atomic local snapshot without external synchronization."""
-        users_file = self.load_model(self.users_file, UsersFile, sync=False) or UsersFile()
+        users_file = self.load_model(self.users_file, UsersFile) or UsersFile()
         return users_file.as_dict()
 
     def edit_users(self):

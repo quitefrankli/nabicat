@@ -29,7 +29,7 @@ class ConnectionStore(DataInterface):
 
     def read(self):
         # Credentials are local server state, never fetched from cloud sync.
-        return self.load_model(self.path, Connection, sync=False)
+        return self.load_model(self.path, Connection)
 
     @contextmanager
     def edit_connection(self):

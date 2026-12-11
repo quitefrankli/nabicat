@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from web_app.config import ConfigManager
-from web_app.data_interface import DataInterface, DataSyncer
+from web_app.data_interface import DataInterface
 from web_app.users import User
 
 
@@ -30,8 +30,6 @@ def config(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "debug_mode", False)
     monkeypatch.setattr(config, "production_data_root", tmp_path / "data")
     monkeypatch.setattr(config, "debug_data_root", tmp_path / "debug-data")
-    monkeypatch.setattr(config, "use_offline_syncer", True)
-    monkeypatch.setattr(DataSyncer, "_instance", None)
     return config
 
 
@@ -273,12 +271,12 @@ class TestDataInterface:
         interface = DataInterface()
         path = tmp_path / "sample.json"
 
-        # Missing file returns None (sync=False so we don't hit the syncer).
-        assert interface.load_model(path, Sample, sync=False) is None
+        # Missing file returns None.
+        assert interface.load_model(path, Sample) is None
 
         original = Sample(name="widget", count=3, tags=["a", "b"])
         interface._save_model(path, original)
-        loaded = interface.load_model(path, Sample, sync=False)
+        loaded = interface.load_model(path, Sample)
         assert loaded == original
 
     def test_edit_model_saves_changed_model_under_lock(self, config, tmp_path):
@@ -297,7 +295,7 @@ class TestDataInterface:
         lock_factory.assert_called_once_with(f"model:{path.relative_to(tmp_path)}")
         lock.__enter__.assert_called_once()
         lock.__exit__.assert_called_once()
-        assert interface.load_model(path, Sample, sync=False) == Sample(count=1)
+        assert interface.load_model(path, Sample) == Sample(count=1)
 
     def test_edit_model_discards_changes_when_edit_fails(self, config, tmp_path):
         from pydantic import BaseModel
@@ -314,7 +312,7 @@ class TestDataInterface:
                 sample.count = 2
                 raise RuntimeError("abort edit")
 
-        assert interface.load_model(path, Sample, sync=False) == Sample(count=1)
+        assert interface.load_model(path, Sample) == Sample(count=1)
 
 
 if __name__ == '__main__':

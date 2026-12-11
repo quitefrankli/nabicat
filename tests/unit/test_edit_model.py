@@ -19,7 +19,6 @@ def scoped_interface(tmp_path, monkeypatch):
     config = ConfigManager()
     monkeypatch.setattr(config, "debug_mode", True)
     monkeypatch.setattr(config, "debug_data_root", tmp_path / "data")
-    monkeypatch.setattr(config, "use_offline_syncer", True)
     return DataInterface(), config.save_data_path / "box.json"
 
 

@@ -15,7 +15,7 @@ class TestAPIAuthentication:
             folder='admin_folder',
             is_admin=True,
         )
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         assert authenticate_user('admin', 'admin', require_admin=True)
 
@@ -31,7 +31,7 @@ class TestAPIAuthentication:
             is_admin=True,
         )
         original_hash = user.password
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         assert not authenticate_user(
             'admin',
@@ -42,7 +42,7 @@ class TestAPIAuthentication:
 
     @patch('web_app.auth.DataInterface')
     def test_rejects_nonexistent_user(self, mock_data_interface):
-        mock_data_interface.return_value.load_users_local.return_value = {}
+        mock_data_interface.return_value.load_users.return_value = {}
 
         assert not authenticate_user(
             'nonexistent',
@@ -58,7 +58,7 @@ class TestAPIAuthentication:
             folder='user_folder',
             is_admin=False,
         )
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         assert not authenticate_user('user', 'pass', require_admin=True)
 
@@ -73,7 +73,7 @@ class TestAPIAuthentication:
             folder='user_folder',
             is_admin=False,
         )
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         assert authenticate_user('user', 'pass', require_admin=False)
 
@@ -83,7 +83,7 @@ class TestAPIAuthentication:
         self, mock_data_interface, stored_password,
     ):
         user = User('admin', password=stored_password, folder='admin', is_admin=True)
-        mock_data_interface.return_value.load_users_local.return_value = {user.id: user}
+        mock_data_interface.return_value.load_users.return_value = {user.id: user}
 
         assert not authenticate_user('admin', stored_password)
         assert user.password == stored_password

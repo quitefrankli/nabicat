@@ -23,7 +23,6 @@ def storage(client, monkeypatch, tmp_path):
     config = ConfigManager()
     monkeypatch.setattr(config, "debug_mode", True)
     monkeypatch.setattr(config, "debug_data_root", tmp_path)
-    monkeypatch.setattr(config, "use_offline_syncer", True)
     users = [User.create(username=name, password="pass", folder=name, is_admin=True)
              for name in ("alice", "bob")]
     with DataInterface().edit_users() as model:

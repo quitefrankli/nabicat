@@ -123,7 +123,7 @@ class DataInterface(BaseDataInterface):
 
     def get_metadata(self) -> Metadata:
         """Read-only load. For mutations use edit_metadata() so the write is locked."""
-        return self.load_model(self.app_metadata_file, Metadata, sync=False) or Metadata()
+        return self.load_model(self.app_metadata_file, Metadata) or Metadata()
 
     def edit_metadata(self):
         """Transactional edit of the shared tubio metadata blob.

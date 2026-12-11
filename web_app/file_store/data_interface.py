@@ -64,7 +64,7 @@ class DataInterface(BaseDataInterface):
 
     def get_metadata(self) -> Metadata:
         """Read-only load. For mutations use edit_metadata() so the write is locked."""
-        return self.load_model(self.metadata_file, Metadata, sync=False) or Metadata()
+        return self.load_model(self.metadata_file, Metadata) or Metadata()
 
     def _save_metadata(self, metadata: Metadata) -> None:
         """Internal whole-model write used only for non-RMW initialization."""
