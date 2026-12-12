@@ -525,6 +525,8 @@ class ConfigManager:
         # Newest first; the first entry is offered when a client asks for an unknown version.
         self.mcp_protocol_versions = ("2025-11-25", "2025-06-18", "2025-03-26")
         self.mcp_ping_timezone = "Australia/Sydney"
+        # URL prefix of the JHunt external app (admin-only; data under jhunt_data_dir).
+        self.jhunt_url_prefix = "/jhunt"
         self.redis_url = getenv("REDIS_URL") or "redis://127.0.0.1:6379/0"
         self.redis_readiness_timeout_s = 5.0
         self.redis_readiness_poll_s = 0.1
@@ -768,6 +770,11 @@ class ConfigManager:
     def save_data_path(self) -> Path:
         return self.debug_data_root if self.debug_mode else self.production_data_root
     
+    @property
+    def jhunt_data_dir(self) -> Path:
+        """JHunt's data folder; its `jhunt worker` must be started with the same folder."""
+        return self.save_data_path / "jhunt"
+
     @property
     def temp_dir(self) -> Path:
         return self.save_data_path / "temp"

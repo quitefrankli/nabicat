@@ -35,3 +35,63 @@ def test_infer_is_served_publicly_under_its_prefix_without_nabicat_ui(client, ca
     ]
     assert [payload["app"] for payload in completed] == ["infer"]
     assert completed[0]["user"] is None
+
+
+def _login(client, auth_loader, *, admin: bool):
+    from web_app.users import User
+
+    user = auth_loader(User(username="someone", password="pw", folder="someone_folder", is_admin=admin))
+    with client.session_transaction() as session:
+        session["_user_id"] = user.id
+
+
+def test_jhunt_requires_login(client):
+    import pytest
+    pytest.importorskip("jhunt")
+    response = client.get("/jhunt/")
+    assert response.status_code == 302
+    assert response.headers["Location"].startswith("/account/login")
+
+
+def test_jhunt_refuses_non_admins(client, auth_loader):
+    import pytest
+    pytest.importorskip("jhunt")
+    _login(client, auth_loader, admin=False)
+    assert client.get("/jhunt/").status_code == 302
+    assert client.post("/jhunt/chat", json={"message": "hi"}, headers={"X-JHunt": "1"}).status_code == 403
+
+
+def test_jhunt_serves_its_own_ui_to_the_admin(client, auth_loader, caplog):
+    import pytest
+    pytest.importorskip("jhunt")
+    from web_app.config import ConfigManager
+
+    _login(client, auth_loader, admin=True)
+    with caplog.at_level(logging.INFO):
+        response = client.get("/jhunt/")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "JHunt" in html and "navbar" not in html
+    for url in _asset_urls(html):
+        assert url.startswith("/jhunt/static/"), url
+        assert client.get(url).status_code == 200, url
+    assert (ConfigManager().jhunt_data_dir / "jhunt.sqlite").exists()
+    completed = [
+        payload
+        for payload in (json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith("{"))
+        if payload.get("event") == "request.completed" and payload.get("path") == "/jhunt/"
+    ]
+    assert [payload["app"] for payload in completed] == ["jhunt"]
+
+
+def test_jhunt_writes_use_its_own_csrf_protection(app, auth_loader):
+    import pytest
+    pytest.importorskip("jhunt")
+    app.config["WTF_CSRF_ENABLED"] = True
+    client = app.test_client()
+    _login(client, auth_loader, admin=True)
+    # No JHunt header: refused, even for the admin.
+    assert client.post("/jhunt/chat", json={"message": "hi"}).status_code == 403
+    # JHunt's header and no nabicat CSRF token: accepted.
+    response = client.post("/jhunt/chat", json={"message": "hi"}, headers={"X-JHunt": "1"})
+    assert response.status_code == 200, response.get_data(as_text=True)
