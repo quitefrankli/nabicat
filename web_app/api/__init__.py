@@ -88,6 +88,8 @@ def update_server(patch: str | None = None):
     through the shared spool directory, readable by the deploy user's group.
     """
     config = ConfigManager()
+    if patch is not None and not config.deployment_patches_enabled:
+        raise APIError(config.deployment_patches_disabled_message, reason="patch_deployments_disabled")
     deployment_id = str(uuid.uuid4())
     template = config.deployment_unit_name
     patch_path = None

@@ -248,6 +248,7 @@ def test_update_server_starts_fixed_deployment_unit_without_sudo(tmp_path, monke
     from web_app.api import update_server
 
     monkeypatch.setattr(ConfigManager(), "deployment_spool_dir", tmp_path)
+    monkeypatch.setattr(ConfigManager(), "deployment_patches_enabled", True)
     monkeypatch.setattr("web_app.api.uuid.uuid4", lambda: "delivery-id")
     old_umask = os.umask(0o077)
     try:
@@ -269,6 +270,7 @@ def test_update_server_discards_patch_when_unit_cannot_start(tmp_path, monkeypat
     from web_app.api import update_server
 
     monkeypatch.setattr(ConfigManager(), "deployment_spool_dir", tmp_path)
+    monkeypatch.setattr(ConfigManager(), "deployment_patches_enabled", True)
     with patch("web_app.api.subprocess.run", side_effect=subprocess.CalledProcessError(1, "systemctl")):
         with pytest.raises(subprocess.CalledProcessError):
             update_server("patch contents")
@@ -458,16 +460,33 @@ def test_scheduled_job_units_are_rollback_safe_on_first_migration():
 
 
 
-@patch("web_app.api.update_server")
 @patch("web_app.api.parse_request", return_value={"patch": "patch contents"})
-def test_api_update_queues_patch_through_update_server(_parse_request, update, client):
+def test_api_update_refuses_patches_while_disabled(_parse_request, client, tmp_path, monkeypatch, caplog):
     import web_app.__main__  # noqa: F401
 
-    response = client.post("/api/update", json={})
+    monkeypatch.setattr(ConfigManager(), "deployment_spool_dir", tmp_path)
+    with patch("web_app.api.subprocess.run") as run, caplog.at_level(logging.WARNING):
+        response = client.post("/api/update", json={})
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == ConfigManager().deployment_patches_disabled_message
+    assert "patch_deployments_disabled" in caplog.text
+    run.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+@patch("web_app.api.parse_request", return_value={"patch": "patch contents"})
+def test_api_update_queues_patch_when_enabled(_parse_request, client, tmp_path, monkeypatch):
+    import web_app.__main__  # noqa: F401
+
+    monkeypatch.setattr(ConfigManager(), "deployment_spool_dir", tmp_path)
+    monkeypatch.setattr(ConfigManager(), "deployment_patches_enabled", True)
+    with patch("web_app.api.subprocess.run") as run:
+        response = client.post("/api/update", json={})
 
     assert response.status_code == 200
     assert response.get_json()["patch_size"] == "0.01 kB"
-    update.assert_called_once_with("patch contents")
+    assert run.call_args.args[0][-1].startswith("nabicat-deploy-patch@")
 
 
 def test_production_logging_identifies_worker_and_thread():
