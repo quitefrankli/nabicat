@@ -54,7 +54,7 @@ An admin SHALL be able to unlock from an admin-only web page or the server comma
 - **THEN** subsequent Todoist, Metrics, Tubio and File Store requests behave as locked
 
 ### Requirement: Locked mode is limited to encrypted data
-While locked, Todoist, Metrics, Tubio and File Store pages SHALL show a locked page with HTTP 503. Tubio's and File Store's in-page requests SHALL return HTTP 503 with an error message. The file sync API SHALL return HTTP 503, and the Todoist goals API SHALL return HTTP 503 with error code `encrypted_data_locked`. No encrypted data SHALL be read or written. Admins SHALL see a link to the unlock page. Account deletion SHALL be refused, without deleting any data, and a backup SHALL fail. All other features SHALL keep working.
+While locked, Todoist, Metrics, Tubio and File Store pages SHALL show a locked page with HTTP 503. Tubio's and File Store's in-page requests and the file sync API SHALL return HTTP 503, and the Todoist goals API SHALL return HTTP 503 with error code `encrypted_data_locked`. No encrypted data SHALL be read or written. Admins SHALL see a link to the unlock page. All other features SHALL keep working, except operations that need the key.
 
 #### Scenario: Locked Todoist page
 - **WHEN** a user opens Todoist while locked
@@ -76,10 +76,19 @@ While locked, Todoist, Metrics, Tubio and File Store pages SHALL show a locked p
 - **WHEN** an API client calls the Todoist goals API while locked
 - **THEN** it receives 503 with error code `encrypted_data_locked`
 
+#### Scenario: Unencrypted features while locked
+- **WHEN** the server is locked
+- **THEN** Loft, login, the health endpoint and scheduled jobs other than the backup work normally
+
+## ADDED Requirements
+
+### Requirement: Operations that need the key fail while locked
+While locked, account deletion SHALL be refused without deleting any data, and a backup SHALL fail.
+
 #### Scenario: Account deletion while locked
 - **WHEN** a user tries to delete their account while locked
 - **THEN** the deletion is refused, the refusal is logged, and none of their data is deleted
 
-#### Scenario: Unencrypted features while locked
-- **WHEN** the server is locked
-- **THEN** Loft, login, the health endpoint and scheduled jobs other than the backup work normally
+#### Scenario: Backup while locked
+- **WHEN** a backup is taken while locked
+- **THEN** the backup fails

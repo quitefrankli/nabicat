@@ -6,4 +6,4 @@
 
 ## 2. Rollout
 
-- [ ] 2.1 Deploy and run the `encrypt-data` maintenance job on production; verified by a dry run reporting 0 plaintext files
+- [x] 2.1 Deploy and run the `encrypt-data` maintenance job on production; verified by a dry run reporting 0 plaintext files
