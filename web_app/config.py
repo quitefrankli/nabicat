@@ -515,6 +515,13 @@ class ConfigManager:
         self.site_url = getenv("SITE_URL") or "https://nabicat.site"
         # URL prefix of the INfer external app (a separate package, see AGENTS.md).
         self.infer_url_prefix = "/infer"
+        # Remote MCP endpoint for AI assistant custom connectors (Claude, ChatGPT).
+        self.mcp_url_prefix = "/mcp"
+        self.mcp_server_name = "nabicat"
+        self.mcp_server_version = "1.0.0"
+        # Newest first; the first entry is offered when a client asks for an unknown version.
+        self.mcp_protocol_versions = ("2025-11-25", "2025-06-18", "2025-03-26")
+        self.mcp_ping_timezone = "Australia/Sydney"
         self.redis_url = getenv("REDIS_URL") or "redis://127.0.0.1:6379/0"
         self.redis_readiness_timeout_s = 5.0
         self.redis_readiness_poll_s = 0.1
