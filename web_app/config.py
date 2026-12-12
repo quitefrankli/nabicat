@@ -14,7 +14,12 @@ load_dotenv(env_path)
 
 @dataclass
 class LLMConfig:
-    api_source: LLMSource = "codex"
+    # Which backend serves every completion (see web_app.llm). Set
+    # LLM_PROVIDER in .env to switch without a code change.
+    api_source: LLMSource = field(default_factory=lambda: getenv("LLM_PROVIDER") or "meridian")
+    sources: tuple[LLMSource, ...] = ("meridian", "codex", "bedrock")
+    # Provider-agnostic capability tiers, resolved per provider by model_for().
+    tiers: tuple[str, ...] = ("weak", "medium", "strong")
 
     # Meridian (local Claude proxy) transport
     meridian_default_port: int = 3456
@@ -548,15 +553,20 @@ class ConfigManager:
             ".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm",
             ".odt", ".ods", ".odp", ".woff2",
         })
-        self.api_helper_default_model = "gpt-6-luna"
+        self.api_helper_default_model = "medium"
         self.api_helper_default_effort = "low"
         self.api_helper_default_browser = "chrome"
         self.api_helper_default_browser_profile = "Profile 1"
         self.api_helper_cookie_domains = ("youtube.com", "google.com", "googlevideo.com")
         self.api_helper_patch_archive = "_commit_patches.zip"
-        self.api_helper_sync_source = "nabicat.site:~/.nabicat"
+        # Production runs as an unprivileged app user; the deploy account
+        # syncs its data through sudo.
+        self.app_user = "nabi"
+        self.api_helper_sync_source = f"nabicat.site:/home/{self.app_user}/.nabicat"
+        self.api_helper_sync_rsync_path = f"sudo -u {self.app_user} rsync"
         self.api_helper_sync_excludes = ("backups/", "data/logs/")
         self.api_llm_timeout_s = 120.0
+        self.api_llm_default_tier = "medium"
         self.api_llm_client_timeout_s = 130.0
         self.api_llm_approval_policy = "never"
         self.api_llm_sandbox = "read-only"
@@ -575,7 +585,14 @@ class ConfigManager:
         self.deployment_git_timeout_s = 60
         self.ci_slow_test_count = 20
         self.integration_request_timeout_s = 15
-        self.deployment_lock_path = Path.home() / ".nabicat" / "update.lock"
+        # Shared by the deploy user and the app user (via the app user's group):
+        # the deployment/scheduled-job lock and patches queued for deployment.
+        self.deployment_spool_dir = Path("/var/lib/nabicat-deploy")
+        self.deployment_lock_path = self.deployment_spool_dir / "update.lock"
+        self.deployment_patch_file_mode = 0o640
+        self.deployment_unit_name = "nabicat-deploy@.service"
+        self.deployment_patch_unit_name = "nabicat-deploy-patch@.service"
+        self.deployment_start_timeout_s = 30
         self.scheduled_job_service_unit_name = "nabicat-scheduled-job@.service"
         self.scheduled_job_timeout_s = 3600
         self.scheduled_backup_job_id = "backup"

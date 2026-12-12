@@ -15,12 +15,14 @@
 * Python environments and dependencies:
     - Use uv with the pinned Python in `.python-version`. `pyproject.toml` and `uv.lock` are the dependency sources of truth; keep them in sync when changing dependencies.
     - Use `uv sync --locked` and `uv run --locked ...` in the development checkout. Add test/development tools to the `dev` dependency group. Do not use a global Python environment, pip installs, or Conda/Miniforge for this project.
-    - Production (`~/nabicat`) and development (`~/dev/nabicat`) have separate `.venv` directories. Never synchronize or modify the running production environment manually. `update_server.sh` installs with `uv sync --locked --no-dev`, stops services before replacing dependencies, and handles rollback.
+    - Production (`/srv/nabicat`, symlinked as `~/nabicat`; runs as the unprivileged `nabi` user with data in `/home/nabi/.nabicat`) and development (`~/dev/nabicat`) have separate `.venv` directories. Never synchronize or modify the running production environment manually. `update_server.sh` installs with `uv sync --locked --no-dev`, stops services before replacing dependencies, and handles rollback.
     - For unit tests, use `uv run --locked pytest tests/unit -q -m "not ffmpeg"`. Tests must provide their own configuration and use isolated temporary data and fake Redis; no externally set `FLASK_SECRET_KEY` should be required.
 
 * A debug server may run on the production host using a separate port, normally 12345. Check for an existing server first. Use the development checkout and environment, debug data under `~/.nabicat_debug/...`, and a separate `REDIS_URL`; `--debug` does not isolate Redis automatically.
 
 * Production resource safety: a separate debug/test web app is permitted as described above. Keep its resource use modest, reuse existing diagnostics, and keep tests and investigative commands narrowly scoped. Avoid full test suites, large generated media/transcodes, load tests, or other resource-intensive work unless explicitly requested.
+
+* LLM features call `web_app.llm.complete` with a provider-neutral `LLMRequest` (capability tier, not model name). Never import a specific provider or branch on `api_source` outside `web_app/llm/`.
 
 * Logging and auditability:
     - Emit application logs through `web_app.logging_utils.log_event`; do not call `logging.debug/info/warning/error/exception/critical/log` directly.

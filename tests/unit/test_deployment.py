@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 import subprocess
 import tomllib
@@ -15,6 +16,10 @@ def test_nginx_forwards_original_https_scheme():
     nginx_config = Path("nabicat.conf").read_text()
 
     assert nginx_config.count("proxy_set_header X-Forwarded-Proto $scheme;") == 2
+
+
+def test_nginx_serves_only_modern_tls():
+    assert "\tssl_protocols TLSv1.2 TLSv1.3;\n" in Path("nabicat.conf").read_text()
 
 
 def test_nginx_gives_files_their_own_rate_limit_budget():
@@ -235,34 +240,53 @@ def test_home_build_version_falls_back_to_abbreviated_commit(client, monkeypatch
     assert b"abc123d" in response.data
 
 
-@patch("web_app.api.subprocess.Popen")
-@patch("web_app.api.uuid.uuid4", return_value="delivery-id")
-def test_update_server_starts_detached_systemd_deployment(_uuid, popen):
+@pytest.mark.parametrize("patch_text,unit", [
+    (None, "nabicat-deploy@delivery-id.service"),
+    ("patch contents", "nabicat-deploy-patch@delivery-id.service"),
+])
+def test_update_server_starts_fixed_deployment_unit_without_sudo(tmp_path, monkeypatch, patch_text, unit):
     from web_app.api import update_server
 
-    update_server()
+    monkeypatch.setattr(ConfigManager(), "deployment_spool_dir", tmp_path)
+    monkeypatch.setattr("web_app.api.uuid.uuid4", lambda: "delivery-id")
+    old_umask = os.umask(0o077)
+    try:
+        with patch("web_app.api.subprocess.run") as run:
+            update_server(patch_text)
+    finally:
+        os.umask(old_umask)
 
-    command = popen.call_args.args[0]
-    assert command[:3] == ["sudo", "systemd-run", "--quiet"]
-    assert "--unit=nabicat-update-delivery-id" in command
-    assert command[-2:] == ["bash", "update_server.sh"]
-    popen.assert_called_once()
+    assert run.call_args.args[0] == ["systemctl", "start", "--no-block", unit]
+    patch_file = tmp_path / "delivery-id.patch"
+    if patch_text is None:
+        assert not patch_file.exists()
+    else:
+        assert patch_file.read_text() == patch_text
+        assert patch_file.stat().st_mode & 0o777 == ConfigManager().deployment_patch_file_mode
 
 
-@patch("web_app.api.subprocess.Popen")
-@patch("web_app.api.uuid.uuid4", return_value="delivery-id")
-def test_update_server_pipes_patch_to_detached_systemd_deployment(_uuid, popen):
+def test_update_server_discards_patch_when_unit_cannot_start(tmp_path, monkeypatch):
     from web_app.api import update_server
 
-    update_server("patch contents")
+    monkeypatch.setattr(ConfigManager(), "deployment_spool_dir", tmp_path)
+    with patch("web_app.api.subprocess.run", side_effect=subprocess.CalledProcessError(1, "systemctl")):
+        with pytest.raises(subprocess.CalledProcessError):
+            update_server("patch contents")
+    assert not list(tmp_path.iterdir())
 
-    command = popen.call_args.args[0]
-    assert command[:3] == ["sudo", "systemd-run", "--quiet"]
-    assert "--pipe" in command
-    assert command[-2:] == ["update_server.sh", "-p"]
-    assert popen.call_args.kwargs["stdin"] is not None
-    popen.return_value.stdin.write.assert_called_once_with(b"patch contents")
-    popen.return_value.stdin.close.assert_called_once()
+
+def test_deployment_units_run_update_script_as_deploy_user():
+    script = Path("update_server.sh").read_text()
+    deploy = re.search(r'cat >"\$DEPLOY_UNIT_FILE" <<EOF\n(.*?)\nEOF', script, re.DOTALL).group(1)
+    patch_unit = re.search(r'cat >"\$DEPLOY_PATCH_UNIT_FILE" <<EOF\n(.*?)\nEOF', script, re.DOTALL).group(1)
+
+    for unit in (deploy, patch_unit):
+        assert "User=${USER_NAME}" in unit
+        assert "Type=oneshot" in unit
+    assert "ExecStart=/bin/bash update_server.sh\n" in deploy + "\n"
+    assert "StandardInput=file:${SPOOL_DIR}/%i.patch" in patch_unit
+    assert "ExecStart=/bin/bash update_server.sh -p" in patch_unit
+    assert "ExecStopPost=/bin/rm -f ${SPOOL_DIR}/%i.patch" in patch_unit
 
 
 def test_scheduled_job_systemd_configuration():
@@ -300,7 +324,7 @@ def test_deployment_installs_templated_scheduled_job_service():
     assert "Requires=redis-server.service" in service.group(1)
     assert "After=network-online.target redis-server.service" in service.group(1)
     assert "TimeoutStartSec=${SCHEDULED_JOB_TIMEOUT}" in service.group(1)
-    assert "User=${USER_NAME}" in service.group(1)
+    assert "User=${APP_USER}" in service.group(1)
     assert "WorkingDirectory=${PROJECT_DIR}" in service.group(1)
     assert (
         'ExecStart=${FLOCK_BIN} "${LOCK_PATH}" "${PYTHON_BIN}" '
@@ -482,6 +506,8 @@ def test_prod_data_sync_excludes_server_backups_and_logs(tmp_path):
     command = run.call_args.args[0]
     assert "--exclude=backups/" in command
     assert "--exclude=data/logs/" in command
+    assert "--rsync-path=sudo -u nabi rsync" in command
+    assert command[-2] == "nabicat.site:/home/nabi/.nabicat"
 
 
 def test_prod_entry_logs_gunicorn_worker_start(caplog, monkeypatch):
@@ -514,7 +540,7 @@ def test_deployment_installs_keyholder_unit_matching_config():
     socket_path = EncryptionConfig.production_socket_path  # the default, not the test override
 
     assert "ExecStart=${PYTHON_BIN} -m web_app.encryption.keyholder" in unit
-    assert "User=${USER_NAME}" in unit
+    assert "User=${APP_USER}" in unit
     assert f"RuntimeDirectory={socket_path.parent.name}" in unit
     assert socket_path.parent == Path("/run") / socket_path.parent.name
     assert "RuntimeDirectoryMode=0700" in unit

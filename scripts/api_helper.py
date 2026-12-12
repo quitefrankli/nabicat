@@ -304,9 +304,9 @@ def logs(tail, since, until, level, app, event, request_id, as_json, output):
 
 @cli.command()
 @click.option("--model", default=ConfigManager().api_helper_default_model, show_default=True,
-              help="Codex model to request; defaults to Luna 6.0.")
+              help="Model tier (weak, medium, strong) or a provider-specific model name.")
 @click.option("--effort", default=ConfigManager().api_helper_default_effort, show_default=True,
-              help="Codex reasoning effort to request.")
+              help="Reasoning-effort hint; providers without one ignore it.")
 @click.option("--base-url", help="Server URL; defaults to the saved URL or production.")
 @click.option("--timeout", type=click.FloatRange(min=0, min_open=True), default=ConfigManager().api_llm_client_timeout_s,
               show_default=True, help="LLM request timeout in seconds.")
@@ -739,7 +739,7 @@ def sync_data_from_prod(dest: str, dry_run: bool, exclude: tuple[str, ...]) -> N
     """
     Rsync durable production data without backups or runtime logs.
     """
-    cmd = ["rsync", "-azhP"]
+    cmd = ["rsync", "-azhP", f"--rsync-path={ConfigManager().api_helper_sync_rsync_path}"]
     cmd.extend(
         f"--exclude={path}"
         for path in exclude

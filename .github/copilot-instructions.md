@@ -1,1 +1,1 @@
-follow points in CLAUDE.md
+follow points in AGENTS.md

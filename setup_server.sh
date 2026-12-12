@@ -42,10 +42,16 @@ function run_server_side()
 		chmod 600 .env
 	fi
 
+	# Must match RUNTIME_DIR in update_server.sh: the interpreter and Deno live
+	# outside home directories so the unprivileged app user can run them.
+	RUNTIME_DIR=/opt/nabicat
+
 	function setup_python()
 	{
+		sudo install -d -o "$USER" -g "$USER" -m 755 "$RUNTIME_DIR"
+		export UV_PYTHON_INSTALL_DIR="${RUNTIME_DIR}/python"
 		curl --fail --silent --show-error --location https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh
-		export PATH="$HOME/.local/bin:$HOME/.deno/bin:/usr/local/bin:/usr/bin:/bin"
+		export PATH="$HOME/.local/bin:${RUNTIME_DIR}/deno/bin:/usr/local/bin:/usr/bin:/bin"
 		# Private git dependencies need the read-only token from .env (see
 		# install_runtime_requirements in update_server.sh). xtrace is off so the
 		# token is never echoed.
@@ -62,7 +68,62 @@ function run_server_side()
 			uv sync --locked --no-dev --managed-python
 		set -x
 		deno_version=$(.venv/bin/python -c 'from web_app.config import ConfigManager; print(ConfigManager().deno_version)')
-		curl --fail --silent --show-error --location https://deno.land/install.sh | sh -s -- "$deno_version" --no-modify-path
+		curl --fail --silent --show-error --location https://deno.land/install.sh | DENO_INSTALL="${RUNTIME_DIR}/deno" sh -s -- "$deno_version" --no-modify-path
+	}
+
+	# The web app, key-holder and scheduled jobs run as an unprivileged app
+	# user. It can read the checkout and .env but not change them, has no sudo,
+	# and may only start the deployment units, which run as this deploy user.
+	function setup_app_user()
+	{
+		local host_config app_user lock_path spool_dir deploy_unit deploy_patch_unit
+		mapfile -t host_config < <(.venv/bin/python - <<'PY'
+from web_app.config import ConfigManager
+
+config = ConfigManager()
+print(config.app_user)
+print(config.deployment_lock_path)
+print(config.deployment_unit_name)
+print(config.deployment_patch_unit_name)
+PY
+		)
+		app_user="${host_config[0]}"
+		lock_path="${host_config[1]}"
+		spool_dir=$(dirname "$lock_path")
+		deploy_unit="${host_config[2]%@.service}"
+		deploy_patch_unit="${host_config[3]%@.service}"
+
+		if ! id "$app_user" >/dev/null 2>&1; then
+			sudo useradd --system --create-home --shell /usr/sbin/nologin "$app_user"
+		fi
+		sudo chmod 700 "/home/${app_user}"
+		if ! sudo -u "$app_user" test -r "$(pwd -P)/pyproject.toml"; then
+			echo "${app_user} cannot read this checkout: clone it outside home directories, e.g. /srv/nabicat"
+			exit 1
+		fi
+		# The deploy user shares the app group for the lock and spooled patches.
+		sudo usermod -aG "$app_user" "$USER"
+		sudo install -d -o "$app_user" -g "$app_user" -m 2770 "$spool_dir"
+		# Created up front with group access: if a scheduled job (umask 077)
+		# created it first, the deploy user could not open it.
+		sudo install -o "$USER" -g "$app_user" -m 660 /dev/null "$lock_path"
+		# The app never needs instance metadata; blocking it stops SSRF from
+		# reaching cloud credentials. setup_certs persists the rules.
+		sudo iptables -C OUTPUT -d 169.254.169.254/32 -m owner --uid-owner "$app_user" -j REJECT 2>/dev/null \
+			|| sudo iptables -I OUTPUT 1 -d 169.254.169.254/32 -m owner --uid-owner "$app_user" -j REJECT
+		sudo chgrp "$app_user" .env
+		chmod 640 .env
+		sudo tee /etc/polkit-1/rules.d/60-nabicat-deploy.rules >/dev/null <<RULE
+// Lets ${app_user} start a deployment, and nothing else, without sudo.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "${app_user}" &&
+        action.lookup("verb") == "start" &&
+        /^(${deploy_unit}|${deploy_patch_unit})@[0-9a-f-]{36}\.service\$/.test(action.lookup("unit"))) {
+        return polkit.Result.YES;
+    }
+});
+RULE
 	}
 
 	function setup_certs()
@@ -97,6 +158,7 @@ function run_server_side()
 	sudo apt install -y nginx ffmpeg nodejs npm redis-server curl unzip
 	sudo npm install -g @rynfar/meridian @anthropic-ai/claude-code
 	setup_python
+	setup_app_user
 	setup_certs
 	sudo systemctl start nginx
 	sudo systemctl enable nginx

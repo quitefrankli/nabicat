@@ -4,8 +4,7 @@ A ``WordSource`` takes (theme, difficulty, count) and returns a list of
 (word, clue) pairs. Implementations:
 
 * ``DebugSource`` - deterministic hand-picked fixtures, used in debug mode.
-* ``MeridianSource`` - asks the Meridian LLM proxy for themed pairs.
-* ``CodexSource`` - asks the local Codex CLI for themed pairs.
+* ``LLMSource`` - asks the configured LLM provider for themed pairs.
 * ``FallbackSource`` - shuffled slice of a hardcoded modern pool, used
   when LLM sources are unreachable or return nothing usable.
 * ``ChainedSource`` - tries each source in order, moves on if a source
@@ -29,7 +28,7 @@ from web_app.crosswords.word_bank import (
     FALLBACK_POOL,
     WordClue,
 )
-from web_app.llm_providers import MeridianError, CodexCLIError, meridian_text, codex_cli_text
+from web_app.llm import LLMError, LLMRequest, active_provider_name, complete
 from web_app.logging_utils import log_event
 
 
@@ -78,8 +77,8 @@ class FallbackSource(WordSource):
         return pairs
 
 
-class MeridianSource(WordSource):
-    """Ask Meridian for themed (word, clue) pairs at the given difficulty.
+class LLMSource(WordSource):
+    """Ask the configured LLM provider for themed (word, clue) pairs at the given difficulty.
 
     Difficulty 1 = easiest, 5 = hardest. We tell the model to keep words
     modern and familiar to people in their 20s, and to avoid archaic
@@ -113,65 +112,26 @@ class MeridianSource(WordSource):
             f"Return exactly {count} word/clue pairs as a JSON array."
         )
         try:
-            text = meridian_text(
-                user_message=prompt,
+            text = complete(LLMRequest(
+                prompt=prompt,
                 system=self._SYSTEM,
-                model=config.llm.model_for(config.crosswords.llm_tier),
+                tier=config.crosswords.llm_tier,
                 max_tokens=config.crosswords.llm_generation_max_tokens,
                 timeout_s=self._timeout or config.crosswords.llm_generation_timeout_s,
                 agent="crosswords",
-            )
-        except MeridianError as e:
+            ))
+        except LLMError as e:
             log_event(
                 "crosswords", "crosswords.word_source_failed",
-                level=logging.WARNING, source="MeridianSource",
-                exc_info=e, error_type=type(e).__name__,
+                level=logging.WARNING, source="LLMSource", provider=active_provider_name(),
+                reason=e.reason, exc_info=e, error_type=type(e).__name__,
             )
             return []
 
         pairs = _parse_pairs(text)
         log_event(
             "crosswords", "crosswords.word_source_completed",
-            source="MeridianSource", pairs=len(pairs),
-            theme_length=len(theme), difficulty=difficulty,
-        )
-        return pairs
-
-
-class CodexSource(WordSource):
-    """Ask local Codex CLI for themed (word, clue) pairs at the given difficulty."""
-
-    _SYSTEM = MeridianSource._SYSTEM
-
-    def __init__(self, timeout_s: float | None = None) -> None:
-        self._timeout = timeout_s
-
-    def get_pairs(self, theme: str, difficulty: int, count: int) -> List[WordClue]:
-        config = ConfigManager()
-        prompt = (
-            f"Theme: {theme}\n"
-            f"Difficulty: {difficulty} (1=easiest, 5=hardest)\n"
-            f"Return exactly {count} word/clue pairs as a JSON array."
-        )
-        try:
-            text = codex_cli_text(
-                user_message=prompt,
-                instructions=self._SYSTEM,
-                model=config.llm.model_for(config.crosswords.llm_tier),
-                timeout_s=self._timeout or config.crosswords.llm_generation_timeout_s,
-            )
-        except CodexCLIError as e:
-            log_event(
-                "crosswords", "crosswords.word_source_failed",
-                level=logging.WARNING, source="CodexSource",
-                exc_info=e, error_type=type(e).__name__,
-            )
-            return []
-
-        pairs = _parse_pairs(text)
-        log_event(
-            "crosswords", "crosswords.word_source_completed",
-            source="CodexSource", pairs=len(pairs),
+            source="LLMSource", provider=active_provider_name(), pairs=len(pairs),
             theme_length=len(theme), difficulty=difficulty,
         )
         return pairs
@@ -209,7 +169,7 @@ class ChainedSource(WordSource):
 
 
 def _parse_pairs(text: str) -> List[WordClue]:
-    """Extract (word, clue) pairs from a Meridian JSON-array response."""
+    """Extract (word, clue) pairs from an LLM JSON-array response."""
     # Strip optional ```json fences defensively.
     text = text.strip()
     if text.startswith("```"):
@@ -253,6 +213,4 @@ def default_source() -> WordSource:
     if config.debug_mode:
         return ChainedSource([DebugSource(), FallbackSource()])
 
-    if config.llm.api_source == "meridian":
-        return ChainedSource([MeridianSource(), FallbackSource()])
-    return ChainedSource([CodexSource(), FallbackSource()])
+    return ChainedSource([LLMSource(), FallbackSource()])

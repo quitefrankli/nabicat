@@ -1,4 +1,5 @@
-"""Exercise the LLM API through authentication and the mocked CLI boundary."""
+"""Exercise the LLM API through authentication, the provider-neutral layer,
+and each provider's mocked transport boundary."""
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
@@ -20,6 +21,7 @@ def llm_request(client, monkeypatch):
     data = MagicMock()
     data.load_users.return_value = users.as_dict()
     monkeypatch.setattr("web_app.auth.DataInterface", lambda: data)
+    monkeypatch.setattr(ConfigManager().llm, "api_source", "codex")
     payload = dict(username="admin", password="pass", model="test-model",
                    effort="medium", input="  answer this\n")
     return lambda **changes: client.post("/api/llm", json=payload | changes)
@@ -45,11 +47,32 @@ def test_llm_success(llm_request, monkeypatch):
         Path(command[command.index("--output-last-message") + 1]).write_text("answer")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr("web_app.llm_providers.subprocess.run", run)
+    monkeypatch.setattr("web_app.llm.providers.subprocess.run", run)
     response = llm_request()
     assert response.status_code == 200
     assert response.json == {"success": True, "output": "answer"}
     assert not directories[0].exists()
+
+
+@pytest.mark.parametrize("model,sent_model", [
+    ("strong", "claude-opus-4-7"), ("claude-custom", "claude-custom"), ("medium", "claude-sonnet-4-6"),
+])
+def test_llm_is_served_by_configured_provider(llm_request, monkeypatch, model, sent_model):
+    monkeypatch.setattr(ConfigManager().llm, "api_source", "meridian")
+    run = Mock()
+    monkeypatch.setattr("web_app.llm.providers.subprocess.run", run)
+    sent = []
+
+    def post(url, *, headers, json, timeout):
+        sent.append(json)
+        return Mock(ok=True, json=lambda: {"content": [{"type": "text", "text": " answer "}]})
+
+    monkeypatch.setattr("web_app.llm.providers.http_requests.post", post)
+    response = llm_request(model=model)
+    assert response.json == {"success": True, "output": "answer"}
+    assert sent[0]["model"] == sent_model
+    assert sent[0]["messages"][0]["content"] == "  answer this\n"
+    run.assert_not_called()
 
 
 @pytest.mark.parametrize("changes", [
@@ -59,7 +82,7 @@ def test_llm_success(llm_request, monkeypatch):
 ])
 def test_llm_rejections_do_not_launch(llm_request, monkeypatch, changes):
     run = Mock()
-    monkeypatch.setattr("web_app.llm_providers.subprocess.run", run)
+    monkeypatch.setattr("web_app.llm.providers.subprocess.run", run)
     assert llm_request(**changes).status_code == 400
     run.assert_not_called()
 
@@ -81,7 +104,7 @@ def test_llm_failures_are_sanitized(llm_request, monkeypatch, caplog, failure, s
             raise failure
         return failure
 
-    monkeypatch.setattr("web_app.llm_providers.subprocess.run", run)
+    monkeypatch.setattr("web_app.llm.providers.subprocess.run", run)
     response = llm_request()
     assert response.status_code == status
     assert "secret" not in response.get_data(as_text=True) + caplog.text
@@ -99,11 +122,12 @@ def test_llm_encrypted_request(client, monkeypatch):
     generate = Mock(return_value="answer")
     monkeypatch.setattr("web_app.auth.decode_decrypt_decompress", decode)
     monkeypatch.setattr("web_app.auth.authenticate_user", authenticate)
-    monkeypatch.setattr("web_app.api.codex_cli_text", generate)
+    monkeypatch.setattr("web_app.api.complete", generate)
     response = client.post("/api/llm", json={"req": {"session_id": "test"}})
     assert response.json == {"success": True, "output": "answer"}
     authenticate.assert_called_once_with("admin", "pass", require_admin=True)
-    assert generate.call_args.args == ("prompt",)
+    request = generate.call_args.args[0]
+    assert (request.prompt, request.model, request.effort, request.isolated) == ("prompt", "model", "high", True)
 
 
 @pytest.mark.parametrize("payload", [[], {"username": "admin", "password": "pass"}])
@@ -111,6 +135,6 @@ def test_llm_malformed_or_missing_fields(client, monkeypatch, payload):
     import web_app.__main__  # noqa: F401
     monkeypatch.setattr("web_app.auth.authenticate_user", Mock(return_value=True))
     generate = Mock()
-    monkeypatch.setattr("web_app.api.codex_cli_text", generate)
+    monkeypatch.setattr("web_app.api.complete", generate)
     assert client.post("/api/llm", json=payload).status_code == 400
     generate.assert_not_called()

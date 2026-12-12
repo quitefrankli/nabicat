@@ -37,12 +37,11 @@ failure = os.environ["DEPLOY_TEST_FAILURE"]
 def mapped(value):
     return root / value.lstrip("/") if value.startswith("/etc/") else pathlib.Path(value)
 if name == "python":
-    if args[:1] == ["-c"]:
-        if "deployment_lock_path" in args[1]:
-            print(root / "deployment.lock")
-    elif args == ["-"]:
+    if args == ["-"]:
         source = sys.stdin.read()
-        if "config.gunicorn_workers" in source:
+        if "config.deployment_lock_path" in source:
+            print(f"{root / 'deployment.lock'}\nnabi\nnabicat-deploy@.service\nnabicat-deploy-patch@.service")
+        elif "config.gunicorn_workers" in source:
             print("1\n300\n300\n5001\n1\n0\nnabicat-scheduled-job@.service\n3600\n0077\nnabicat-backup.timer\tbackup\tSun *-*-* 00:00:00\ngthread\n8")
         else:
             print("1\n0\nnabicat-scheduled-job@.service\nnabicat-backup.timer\tbackup\tSun *-*-* 00:00:00")
@@ -64,6 +63,9 @@ elif name == "curl":
 elif name == "gunicorn":
     signal.pause()
 elif name == "sudo":
+    if args[0] == "-u":
+        command = args[args.index("--") + 1:]
+        os.execvp(command[0], command)
     if args[0] == "test": sys.exit(0 if mapped(args[2]).is_file() else 1)
     if args[0] == "cp":
         destination = mapped(args[2])
@@ -92,6 +94,11 @@ elif name == "sudo":
     if not failure:
         assert "UMask=0077" in (units / "nabicat.service").read_text()
         assert "UMask=0077" in (units / "nabicat-scheduled-job@.service").read_text()
+        for name in ("nabicat.service", "nabicat-keyholder.service", "nabicat-scheduled-job@.service"):
+            assert "User=nabi\n" in (units / name).read_text()
+        assert f"User={os.environ['USER']}" in (units / "nabicat-deploy@.service").read_text()
+        canary = next(call for call in calls if call[:2] == ["sudo", "-u"])
+        assert canary[2] == "nabi"
     if failure:
         assert (tmp_path / "revision").read_text() == "previous"
         assert (units / "nabicat.service").read_text() == "original nabicat.service"

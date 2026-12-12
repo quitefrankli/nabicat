@@ -91,7 +91,7 @@ def test_helper_runs_outside_project(tmp_path):
 
 
 @pytest.mark.parametrize("options,model,effort", [
-    ([], "gpt-6-luna", "low"),
+    ([], "medium", "low"),
     (["--model", "model", "--effort", "high"], "model", "high"),
 ])
 def test_llm_uses_authenticated_request(monkeypatch, helper, options, model, effort):
@@ -111,8 +111,7 @@ def test_llm_uses_authenticated_request(monkeypatch, helper, options, model, eff
     runner = CliRunner()
     help_result = runner.invoke(helper.cli, ["llm", "--help"])
     assert "--username" not in help_result.output
-    assert "Luna 6.0" in help_result.output
-    assert "[default: gpt-6-luna]" in help_result.output
+    assert "[default: medium]" in help_result.output
     assert "[default: low]" in help_result.output
     result = runner.invoke(helper.cli, ["llm", *options, "hello"])
     assert result.exit_code == 0, result.output
