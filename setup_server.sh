@@ -76,19 +76,20 @@ function run_server_side()
 	# and may only start the deployment units, which run as this deploy user.
 	function setup_app_user()
 	{
-		local host_config app_user spool_dir deploy_unit deploy_patch_unit
+		local host_config app_user lock_path spool_dir deploy_unit deploy_patch_unit
 		mapfile -t host_config < <(.venv/bin/python - <<'PY'
 from web_app.config import ConfigManager
 
 config = ConfigManager()
 print(config.app_user)
-print(config.deployment_spool_dir)
+print(config.deployment_lock_path)
 print(config.deployment_unit_name)
 print(config.deployment_patch_unit_name)
 PY
 		)
 		app_user="${host_config[0]}"
-		spool_dir="${host_config[1]}"
+		lock_path="${host_config[1]}"
+		spool_dir=$(dirname "$lock_path")
 		deploy_unit="${host_config[2]%@.service}"
 		deploy_patch_unit="${host_config[3]%@.service}"
 
@@ -103,6 +104,13 @@ PY
 		# The deploy user shares the app group for the lock and spooled patches.
 		sudo usermod -aG "$app_user" "$USER"
 		sudo install -d -o "$app_user" -g "$app_user" -m 2770 "$spool_dir"
+		# Created up front with group access: if a scheduled job (umask 077)
+		# created it first, the deploy user could not open it.
+		sudo install -o "$USER" -g "$app_user" -m 660 /dev/null "$lock_path"
+		# The app never needs instance metadata; blocking it stops SSRF from
+		# reaching cloud credentials. setup_certs persists the rules.
+		sudo iptables -C OUTPUT -d 169.254.169.254/32 -m owner --uid-owner "$app_user" -j REJECT 2>/dev/null \
+			|| sudo iptables -I OUTPUT 1 -d 169.254.169.254/32 -m owner --uid-owner "$app_user" -j REJECT
 		sudo chgrp "$app_user" .env
 		chmod 640 .env
 		sudo tee /etc/polkit-1/rules.d/60-nabicat-deploy.rules >/dev/null <<RULE

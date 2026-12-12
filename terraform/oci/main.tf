@@ -175,6 +175,12 @@ resource "oci_core_instance" "nabicat" {
     ssh_authorized_keys = file(var.ssh_public_key_path)
   }
 
+  # Only IMDSv2 (which requires an Authorization header) answers, so a
+  # server-side request forgery cannot read instance metadata.
+  instance_options {
+    are_legacy_imds_endpoints_disabled = true
+  }
+
   preserve_boot_volume = false
 }
 
