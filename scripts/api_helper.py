@@ -525,7 +525,8 @@ def update() -> None:
     confirmation before requesting an update.
 
     When local HEAD matches origin/main, asks the server to pull the latest
-    main. Otherwise, sends local commits ahead of origin/main as patches.
+    main. Otherwise, sends local commits ahead of origin/main as patches,
+    unless patch deployments are disabled.
     """
     
     repo = Repo(".")
@@ -543,6 +544,8 @@ def update() -> None:
         ahead_commits = list(repo.iter_commits(f'{remote_commit.hexsha}..{local_commit.hexsha}'))
         if len(ahead_commits) <= 0:
             raise click.ClickException("Local HEAD is not ahead of origin/main; update aborted.")
+        if not ConfigManager().deployment_patches_enabled:
+            raise click.ClickException(ConfigManager().deployment_patches_disabled_message)
         payload["patch"] = repo.git.format_patch(f"{remote_commit.hexsha}..{local_commit.hexsha}", stdout=True)
         prompt = f"Apply update with {len(ahead_commits)} commits ahead?"
     

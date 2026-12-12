@@ -592,6 +592,16 @@ class ConfigManager:
         self.deployment_patch_file_mode = 0o640
         self.deployment_unit_name = "nabicat-deploy@.service"
         self.deployment_patch_unit_name = "nabicat-deploy-patch@.service"
+        # Patch deployments run code that came in through the web app, not
+        # from the reviewed main branch, as the deploy account (which has
+        # sudo). Anyone who compromised the app could use them to get root,
+        # so they stay off; setup_server.sh only lets the app user start the
+        # patch unit while this is on.
+        self.deployment_patches_enabled = False
+        self.deployment_patches_disabled_message = (
+            "Patch deployments are disabled: they would let the web app deploy unreviewed "
+            "code as the deploy account. Push the commits to main and let CI deploy them."
+        )
         self.deployment_start_timeout_s = 30
         self.scheduled_job_service_unit_name = "nabicat-scheduled-job@.service"
         self.scheduled_job_timeout_s = 3600

@@ -34,6 +34,8 @@ def helper(monkeypatch, tmp_path):
 @pytest.mark.parametrize("ahead", [False, True])
 @pytest.mark.parametrize("answer", ["y", "n"])
 def test_update_selects_pull_or_patch_and_requires_confirmation(helper, monkeypatch, ahead, answer):
+    from web_app.config import ConfigManager
+    monkeypatch.setattr(ConfigManager(), "deployment_patches_enabled", True)
     repo = MagicMock()
     repo.is_dirty.return_value = False
     repo.head.commit.hexsha = "local" if ahead else "remote"
@@ -51,6 +53,25 @@ def test_update_selects_pull_or_patch_and_requires_confirmation(helper, monkeypa
     else:
         send.assert_not_called()
         assert "cancelled" in result.output
+
+
+def test_update_refuses_local_commits_while_patch_deployments_are_disabled(helper, monkeypatch):
+    from web_app.config import ConfigManager
+    repo = MagicMock()
+    repo.is_dirty.return_value = False
+    repo.head.commit.hexsha = "local"
+    repo.remotes.origin.refs.main.commit.hexsha = "remote"
+    repo.iter_commits.return_value = [MagicMock()]
+    monkeypatch.setattr(helper, "Repo", lambda path: repo)
+    send = MagicMock()
+    monkeypatch.setattr(helper, "send_request", send)
+
+    result = CliRunner().invoke(helper.cli, ["update"], input="y\n")
+
+    assert result.exit_code != 0
+    assert ConfigManager().deployment_patches_disabled_message in " ".join(result.output.split())
+    repo.git.format_patch.assert_not_called()
+    send.assert_not_called()
 
 
 def test_download_creates_parent_directories(helper, monkeypatch, tmp_path):

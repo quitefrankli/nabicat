@@ -158,7 +158,10 @@ to bring down the server
 Push changes to `main`; CI deploys after tests pass. To deploy the tip of `main`
 without waiting for tests, push a `deploy-now/<name>` tag on it. Alternatively:
 
-* Run `uv run --locked api-helper update` from the development checkout.
+* Run `uv run --locked api-helper update` from the development checkout. This only
+  asks the server to pull `main`: patch deployments of local commits are disabled
+  (`deployment_patches_enabled` in `web_app/config.py`) because they would let the
+  web app deploy unreviewed code as the deploy account.
 * Run `bash update_server.sh` from the production checkout on the server.
 
 Deployment rules, verification, rollback, version display and the daily

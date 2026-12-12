@@ -76,7 +76,7 @@ function run_server_side()
 	# and may only start the deployment units, which run as this deploy user.
 	function setup_app_user()
 	{
-		local host_config app_user lock_path spool_dir deploy_unit deploy_patch_unit
+		local host_config app_user lock_path spool_dir deploy_unit deploy_patch_unit allowed_units
 		mapfile -t host_config < <(.venv/bin/python - <<'PY'
 from web_app.config import ConfigManager
 
@@ -85,6 +85,7 @@ print(config.app_user)
 print(config.deployment_lock_path)
 print(config.deployment_unit_name)
 print(config.deployment_patch_unit_name)
+print(config.deployment_patches_enabled)
 PY
 		)
 		app_user="${host_config[0]}"
@@ -92,6 +93,12 @@ PY
 		spool_dir=$(dirname "$lock_path")
 		deploy_unit="${host_config[2]%@.service}"
 		deploy_patch_unit="${host_config[3]%@.service}"
+		# Patch deployments are off by default (see ConfigManager); only then
+		# may the app user start their unit.
+		allowed_units="$deploy_unit"
+		if [[ "${host_config[4]}" == "True" ]]; then
+			allowed_units="${deploy_unit}|${deploy_patch_unit}"
+		fi
 
 		if ! id "$app_user" >/dev/null 2>&1; then
 			sudo useradd --system --create-home --shell /usr/sbin/nologin "$app_user"
@@ -119,7 +126,7 @@ polkit.addRule(function(action, subject) {
     if (action.id == "org.freedesktop.systemd1.manage-units" &&
         subject.user == "${app_user}" &&
         action.lookup("verb") == "start" &&
-        /^(${deploy_unit}|${deploy_patch_unit})@[0-9a-f-]{36}\.service\$/.test(action.lookup("unit"))) {
+        /^(${allowed_units})@[0-9a-f-]{36}\.service\$/.test(action.lookup("unit"))) {
         return polkit.Result.YES;
     }
 });
