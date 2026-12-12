@@ -6,11 +6,9 @@ import subprocess
 import logging
 import os
 import uuid
-import tempfile
 import time
 from datetime import datetime
 from functools import wraps
-from pathlib import Path
 
 from flask import request, jsonify, Blueprint, current_app
 from werkzeug.datastructures import FileStorage
@@ -18,7 +16,7 @@ from werkzeug.datastructures import FileStorage
 from web_app.data_interface import DataInterface
 from web_app.auth import parse_request, authenticate_user, generate_ephemeral_keypair, limiter
 from web_app.data_registry import get_all_data_interfaces
-from web_app.llm_providers import codex_cli_text, CodexCLIError
+from web_app.llm import LLMError, LLMRequest, active_provider_name, complete
 from web_app.file_store.data_interface import DataInterface as FileStoreDataInterface
 from web_app.config import ConfigManager
 from web_app.errors import APIError, AuthenticationError
@@ -83,30 +81,35 @@ def api_logs():
 
 
 def update_server(patch: str | None = None):
-    log_event("api", "api.update_started", has_patch=patch is not None)
-    project_dir = Path(__file__).resolve().parents[2]
-    unit = f"nabicat-update-{uuid.uuid4()}"
-    command = [
-        "sudo", "systemd-run", "--quiet", "--collect",
-        f"--unit={unit}",
-        f"--uid={os.getuid()}",
-        f"--working-directory={project_dir}",
-        f"--setenv=HOME={Path.home()}",
-        "bash", "update_server.sh",
-    ]
+    """Queue a deployment without any privilege beyond starting it.
+
+    A polkit rule lets the app user start only the deployment unit templates,
+    which run update_server.sh as the deploy user. A patch is handed over
+    through the shared spool directory, readable by the deploy user's group.
+    """
+    config = ConfigManager()
+    deployment_id = str(uuid.uuid4())
+    template = config.deployment_unit_name
+    patch_path = None
     if patch is not None:
-        command.insert(3, "--pipe")
-        command.append("-p")
-    proc = subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE if patch is not None else None,
-        close_fds=True,
-    )
-    if patch is not None:
-        # The worker stays attached until git am consumes stdin. Deployment-lock
-        # contention can therefore hold this request open up to the HTTP timeout.
-        proc.stdin.write(patch.encode("utf-8"))
-        proc.stdin.close()
+        patch_path = config.deployment_spool_dir / f"{deployment_id}.patch"
+        fd = os.open(patch_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, config.deployment_patch_file_mode)
+        # The service UMask would otherwise hide the patch from the deploy user.
+        os.fchmod(fd, config.deployment_patch_file_mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as patch_file:
+            patch_file.write(patch)
+        template = config.deployment_patch_unit_name
+    unit = template.replace("@.service", f"@{deployment_id}.service")
+    log_event("api", "api.update_started", has_patch=patch is not None, deployment_id=deployment_id)
+    try:
+        subprocess.run(
+            ["systemctl", "start", "--no-block", unit],
+            check=True, capture_output=True, timeout=config.deployment_start_timeout_s,
+        )
+    except (OSError, subprocess.SubprocessError):
+        if patch_path is not None:
+            patch_path.unlink(missing_ok=True)
+        raise
 
 
 @api_api.route("/health", methods=["GET"])
@@ -449,9 +452,11 @@ def api_llm():
     try:
         body = parse_request(require_login=True, require_admin=True)
         username = body["username"]
-        for field in ("model", "effort", "input"):
+        if not isinstance(body.get("input"), str) or not body["input"].strip():
+            raise APIError("Invalid field: input")
+        for field in ("model", "effort"):
             value = body.get(field)
-            if not isinstance(value, str) or not value.strip():
+            if field in body and (not isinstance(value, str) or not value.strip()):
                 raise APIError(f"Invalid field: {field}")
     except APIError as error:
         log_event("api", "api.llm.rejected", level=logging.WARNING,
@@ -461,25 +466,32 @@ def api_llm():
             error.status if isinstance(error, AuthenticationError) else 400
         )
 
+    config = ConfigManager()
+    # "model" names a provider-neutral tier or, failing that, a concrete model.
+    model = body.get("model", config.api_llm_default_tier)
+    is_tier = model in config.llm.tiers
     try:
-        with tempfile.TemporaryDirectory() as directory:
-            output = codex_cli_text(
-                body["input"], model=body["model"],
-                reasoning_effort=body["effort"],
-                timeout_s=ConfigManager().api_llm_timeout_s,
-                working_directory=Path(directory), standalone=True,
-            )
-    except (CodexCLIError, OSError) as error:
-        reason = error.reason if isinstance(error, CodexCLIError) else "execution_failed"
-        status = {"timeout": 504, "unavailable": 503}.get(reason, 502)
-        # A fresh exception omits subprocess diagnostics and exception chains.
-        safe_error = CodexCLIError("LLM request failed", reason=reason)
+        output = complete(LLMRequest(
+            prompt=body["input"],
+            tier=model if is_tier else config.api_llm_default_tier,
+            model=None if is_tier else model,
+            effort=body.get("effort"),
+            timeout_s=config.api_llm_timeout_s,
+            agent="api",
+            isolated=True,
+        ))
+    except LLMError as error:
+        status = {"timeout": 504, "unavailable": 503}.get(error.reason, 502)
+        # A fresh exception omits provider diagnostics and exception chains.
+        safe_error = LLMError("LLM request failed", reason=error.reason)
         log_event("api", "api.llm.failed", level=logging.ERROR, user=username,
-                  reason=reason, status=status, error_type=type(error).__name__,
-                  exc_info=safe_error, duration_s=time.monotonic() - started)
-        return jsonify({"error": "LLM request failed", "reason": reason}), status
+                  provider=active_provider_name(), reason=error.reason, status=status,
+                  error_type=type(error).__name__, exc_info=safe_error,
+                  duration_s=time.monotonic() - started)
+        return jsonify({"error": "LLM request failed", "reason": error.reason}), status
 
     log_event("api", "api.llm.completed", user=username, status=200,
+              provider=active_provider_name(),
               input_chars=len(body["input"]), output_chars=len(output),
               duration_s=time.monotonic() - started)
     return jsonify({"success": True, "output": output}), 200

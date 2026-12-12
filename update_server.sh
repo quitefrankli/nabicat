@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-PROJECT_DIR=$(pwd)
-export PATH="${PROJECT_DIR}/.venv/bin:${HOME}/.local/bin:${HOME}/.deno/bin:/usr/local/bin:/usr/bin:/bin"
+# Physical path: the app user must reach the checkout without traversing a
+# symlink inside the deploy user's private home directory.
+PROJECT_DIR=$(pwd -P)
+# Interpreter and Deno live outside every home directory so the unprivileged
+# app user can execute them; the deploy user owns and updates them.
+RUNTIME_DIR=/opt/nabicat
+export UV_PYTHON_INSTALL_DIR="${RUNTIME_DIR}/python"
+export PATH="${PROJECT_DIR}/.venv/bin:${HOME}/.local/bin:${RUNTIME_DIR}/deno/bin:/usr/local/bin:/usr/bin:/bin"
+APP_PATH="${PROJECT_DIR}/.venv/bin:${RUNTIME_DIR}/deno/bin:/usr/local/bin:/usr/bin:/bin"
 PYTHON_BIN="${PROJECT_DIR}/.venv/bin/python"
 GUNICORN_BIN="${PROJECT_DIR}/.venv/bin/gunicorn"
 LOG_FILE="${PROJECT_DIR}/logs/web_app.log"
@@ -41,8 +48,28 @@ install_runtime_requirements() {
         uv sync --locked --no-dev --managed-python
 }
 
-LOCK_PATH=$("$PYTHON_BIN" -c 'from web_app.config import ConfigManager; print(ConfigManager().deployment_lock_path)')
-mkdir -p "$(dirname "$LOCK_PATH")"
+mapfile -t HOST_CONFIG < <("$PYTHON_BIN" - <<'PY'
+from web_app.config import ConfigManager
+
+config = ConfigManager()
+print(config.deployment_lock_path)
+print(config.app_user)
+print(config.deployment_unit_name)
+print(config.deployment_patch_unit_name)
+PY
+)
+if [[ "${#HOST_CONFIG[@]}" -ne 4 ]]; then
+    deploy_error "could not load host deployment configuration"
+    exit 1
+fi
+LOCK_PATH="${HOST_CONFIG[0]}"
+APP_USER="${HOST_CONFIG[1]}"
+DEPLOY_UNIT="${HOST_CONFIG[2]}"
+DEPLOY_PATCH_UNIT="${HOST_CONFIG[3]}"
+SPOOL_DIR=$(dirname "$LOCK_PATH")
+# The app user's git reads (deployed commit, backup metadata) must accept a
+# checkout owned by the deploy user.
+APP_GIT_ENV="GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=${PROJECT_DIR}"
 exec 9>"$LOCK_PATH"
 flock 9
 
@@ -239,6 +266,8 @@ rollback() {
         restore_system_file /etc/nginx/conf.d/nabicat.conf nginx.conf
         restore_system_file /etc/systemd/system/nabicat.service nabicat.service
         restore_system_file /etc/systemd/system/meridian.service meridian.service
+        restore_system_file "/etc/systemd/system/${DEPLOY_UNIT}" "$DEPLOY_UNIT"
+        restore_system_file "/etc/systemd/system/${DEPLOY_PATCH_UNIT}" "$DEPLOY_PATCH_UNIT"
         restore_scheduled_job_units
         restore_keyholder_unit
         sudo nginx -t
@@ -265,6 +294,8 @@ trap rollback ERR
 backup_system_file /etc/nginx/conf.d/nabicat.conf nginx.conf
 backup_system_file /etc/systemd/system/nabicat.service nabicat.service
 backup_system_file /etc/systemd/system/meridian.service meridian.service
+backup_system_file "/etc/systemd/system/${DEPLOY_UNIT}" "$DEPLOY_UNIT"
+backup_system_file "/etc/systemd/system/${DEPLOY_PATCH_UNIT}" "$DEPLOY_PATCH_UNIT"
 backup_system_file "/etc/systemd/system/${KEYHOLDER_UNIT}" "$KEYHOLDER_UNIT"
 
 backup_system_file "/etc/systemd/system/${SCHEDULED_JOB_SERVICE_UNIT}" "$SCHEDULED_JOB_SERVICE_UNIT"
@@ -346,7 +377,10 @@ install_runtime_requirements
 sudo apt-get install -y redis-server
 sudo systemctl enable --now redis-server
 
-"$GUNICORN_BIN" -b "127.0.0.1:${CANARY_PORT}" \
+# The canary runs as the app user so it sees the same data and permissions as
+# production.
+sudo -u "$APP_USER" -H -- env PATH="$APP_PATH" $APP_GIT_ENV \
+    "$GUNICORN_BIN" -b "127.0.0.1:${CANARY_PORT}" \
     -w 1 \
     --worker-class "$GUNICORN_WORKER_CLASS" \
     --threads "$GUNICORN_THREADS" \
@@ -366,6 +400,8 @@ CANARY_PID=""
 
 USER_NAME=$(whoami)
 MERIDIAN_BIN=$(which meridian)
+DEPLOY_UNIT_FILE="${BACKUP_DIR}/${DEPLOY_UNIT}.new"
+DEPLOY_PATCH_UNIT_FILE="${BACKUP_DIR}/${DEPLOY_PATCH_UNIT}.new"
 NABICAT_UNIT="${BACKUP_DIR}/nabicat.service.new"
 MERIDIAN_UNIT="${BACKUP_DIR}/meridian.service.new"
 KEYHOLDER_UNIT_FILE="${BACKUP_DIR}/${KEYHOLDER_UNIT}.new"
@@ -380,10 +416,10 @@ StartLimitIntervalSec=60
 
 [Service]
 Type=simple
-User=${USER_NAME}
+User=${APP_USER}
 UMask=${PRIVATE_DATA_UMASK}
 WorkingDirectory=${PROJECT_DIR}
-Environment="PATH=${PATH}"
+Environment="PATH=${APP_PATH}" ${APP_GIT_ENV}
 ExecStart=${GUNICORN_BIN} -b 127.0.0.1:5000 -w ${WORKERS} --worker-class ${GUNICORN_WORKER_CLASS} --threads ${GUNICORN_THREADS} --timeout ${REQUEST_TIMEOUT} --graceful-timeout ${GRACEFUL_TIMEOUT} 'web_app.__main__:prod_entry()'
 ExecReload=/bin/kill -s HUP \$MAINPID
 Restart=always
@@ -420,10 +456,10 @@ After=network.target
 
 [Service]
 Type=simple
-User=${USER_NAME}
+User=${APP_USER}
 UMask=${PRIVATE_DATA_UMASK}
 WorkingDirectory=${PROJECT_DIR}
-Environment="PATH=${PATH}"
+Environment="PATH=${APP_PATH}" ${APP_GIT_ENV}
 ExecStart=${PYTHON_BIN} -m web_app.encryption.keyholder
 RuntimeDirectory=nabicat-keyholder
 RuntimeDirectoryMode=0700
@@ -435,6 +471,35 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
 
+# The app starts deployments through these fixed units (a polkit rule lets the
+# app user start only them), so it needs no sudo. They run as the deploy user,
+# who owns the checkout; the patch variant feeds a spooled patch to git am.
+cat >"$DEPLOY_UNIT_FILE" <<EOF
+[Unit]
+Description=Nabicat deployment (%i)
+
+[Service]
+Type=oneshot
+User=${USER_NAME}
+UMask=0022
+WorkingDirectory=${PROJECT_DIR}
+ExecStart=/bin/bash update_server.sh
+EOF
+
+cat >"$DEPLOY_PATCH_UNIT_FILE" <<EOF
+[Unit]
+Description=Nabicat patch deployment (%i)
+
+[Service]
+Type=oneshot
+User=${USER_NAME}
+UMask=0022
+WorkingDirectory=${PROJECT_DIR}
+StandardInput=file:${SPOOL_DIR}/%i.patch
+ExecStart=/bin/bash update_server.sh -p
+ExecStopPost=/bin/rm -f ${SPOOL_DIR}/%i.patch
+EOF
+
 cat >"$SCHEDULED_JOB_SERVICE_FILE" <<EOF
 [Unit]
 Description=Nabicat scheduled job (%i)
@@ -444,10 +509,10 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=${USER_NAME}
+User=${APP_USER}
 UMask=${PRIVATE_DATA_UMASK}
 WorkingDirectory=${PROJECT_DIR}
-Environment="PATH=${PATH}"
+Environment="PATH=${APP_PATH}" ${APP_GIT_ENV}
 TimeoutStartSec=${SCHEDULED_JOB_TIMEOUT}
 ExecStart=${FLOCK_BIN} "${LOCK_PATH}" "${PYTHON_BIN}" -m web_app.scheduled_jobs %i
 EOF
@@ -480,6 +545,8 @@ fi
 sudo cp "$KEYHOLDER_UNIT_FILE" "/etc/systemd/system/${KEYHOLDER_UNIT}"
 sudo cp "$NABICAT_UNIT" /etc/systemd/system/nabicat.service
 sudo cp "$MERIDIAN_UNIT" /etc/systemd/system/meridian.service
+sudo cp "$DEPLOY_UNIT_FILE" "/etc/systemd/system/${DEPLOY_UNIT}"
+sudo cp "$DEPLOY_PATCH_UNIT_FILE" "/etc/systemd/system/${DEPLOY_PATCH_UNIT}"
 sudo cp "$SCHEDULED_JOB_SERVICE_FILE" "/etc/systemd/system/${SCHEDULED_JOB_SERVICE_UNIT}"
 for timer_name in "${SCHEDULED_JOB_TIMER_NAMES[@]}"; do
     sudo cp "${BACKUP_DIR}/${timer_name}.new" "/etc/systemd/system/${timer_name}"

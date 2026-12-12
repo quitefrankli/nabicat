@@ -11,7 +11,7 @@ from web_app.redis_client import ensure_local_redis
 @click.command()
 @click.option('--debug', is_flag=True, default=False)
 @click.option('--port', default=ConfigManager().server_default_port, type=int)
-@click.option('--llm-source', type=click.Choice(['meridian', 'codex', 'bedrock']), default=None,
+@click.option('--llm-source', type=click.Choice(ConfigManager().llm.sources), default=None,
               help='Override the default LLM provider for this process.')
 def cli_start(
     debug: bool,

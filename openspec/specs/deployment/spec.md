@@ -66,3 +66,14 @@ A deployment SHALL NOT restart the key-holding service unless the deployment cha
 #### Scenario: Key-holding service changed
 - **WHEN** a deployment changes the key-holding service
 - **THEN** the service is restarted, the server is locked, and the deployment logs that an unlock is required
+
+### Requirement: Services run without administrative privileges
+The web app, the key-holding service and scheduled jobs SHALL run as a dedicated unprivileged user that can read but not modify the deployed code and its configuration, and SHALL hold no general administrative rights. The only privileged action they SHALL be able to take is starting a deployment of the configured repository, which then runs as the deploy account.
+
+#### Scenario: Web app compromised
+- **WHEN** an attacker gains code execution in the web app
+- **THEN** they cannot modify the deployed code, read the deploy account's files, or run commands as root
+
+#### Scenario: Deployment requested through the admin API
+- **WHEN** an admin requests a deployment through the update API
+- **THEN** the web app starts the deployment without using sudo, and the deployment runs as the deploy account

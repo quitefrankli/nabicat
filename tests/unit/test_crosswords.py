@@ -1,5 +1,4 @@
 import random
-from unittest.mock import patch
 
 import pytest
 
@@ -13,11 +12,12 @@ from web_app.crosswords.word_bank import (
     theme_criteria,
     validate_theme,
 )
+from web_app.llm import LLMError
+from web_app.llm.providers import PROVIDERS
 from web_app.crosswords.word_source import (
     ChainedSource,
-    CodexSource,
     DebugSource,
-    MeridianSource,
+    LLMSource,
     WordSource,
     default_source,
 )
@@ -127,61 +127,42 @@ def test_debug_source_returns_fixture_exactly():
     assert DebugSource().get_pairs('nonexistent', 1, count=5) == []
 
 
-def test_meridian_source_parses_json_response():
+@pytest.mark.parametrize("provider", ["meridian", "codex"])
+def test_llm_source_parses_pairs_from_any_provider(monkeypatch, provider):
     fake_text = (
         '[{"word": "Kitten", "clue": "Baby cat"}, '
         '{"word": "MEOW!", "clue": "Bad word (has punct)"}, '
         '{"word": "tail", "clue": "Swishes when annoyed"}]'
     )
-    with patch('web_app.crosswords.word_source.meridian_text', return_value=fake_text):
-        pairs = MeridianSource().get_pairs('cats', 2, count=3)
+    monkeypatch.setattr(ConfigManager().llm, "api_source", provider)
+    monkeypatch.setattr(PROVIDERS[provider], "complete", lambda request, model: fake_text)
+    pairs = LLMSource().get_pairs('cats', 2, count=3)
 
     # "MEOW!" filtered (non-alpha); others uppercased.
     assert pairs == [("KITTEN", "Baby cat"), ("TAIL", "Swishes when annoyed")]
 
 
-def test_codex_source_parses_cli_text():
-    fake_text = (
-        '[{"word": "Kitten", "clue": "Baby cat"}, '
-        '{"word": "tail", "clue": "Swishes when annoyed"}]'
-    )
-    with patch('web_app.crosswords.word_source.codex_cli_text', return_value=fake_text):
-        pairs = CodexSource().get_pairs('cats', 2, count=2)
+@pytest.mark.parametrize("answer,accepted", [("YES", True), ("NO", False), (LLMError("down"), True)])
+def test_theme_check_fails_open_only_on_provider_errors(monkeypatch, answer, accepted):
+    def complete(request, model):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
-    assert pairs == [("KITTEN", "Baby cat"), ("TAIL", "Swishes when annoyed")]
-
-
-def test_theme_check_allows_codex_yes_after_meridian_no():
-    prev = ConfigManager().debug_mode
-    prev_source = ConfigManager().llm.api_source
-    ConfigManager().debug_mode = False
-    ConfigManager().llm.api_source = 'codex'
-    try:
-        with patch('web_app.crosswords.theme_check.is_real_word_codex', return_value=True):
+    monkeypatch.setattr(ConfigManager(), "debug_mode", False)
+    monkeypatch.setattr(PROVIDERS[ConfigManager().llm.api_source], "complete", complete)
+    if accepted:
+        require_real_word('cats')
+    else:
+        with pytest.raises(InvalidThemeError):
             require_real_word('cats')
-    finally:
-        ConfigManager().debug_mode = prev
-        ConfigManager().llm.api_source = prev_source
 
 
-def test_default_source_uses_configured_provider():
-    cfg = ConfigManager()
-    prev_debug = cfg.debug_mode
-    prev_source = cfg.llm.api_source
-    cfg.debug_mode = False
-    try:
-        cfg.llm.api_source = 'meridian'
-        source = default_source()
-        assert isinstance(source, ChainedSource)
-        assert isinstance(source._sources[0], MeridianSource)
-
-        cfg.llm.api_source = 'codex'
-        source = default_source()
-        assert isinstance(source, ChainedSource)
-        assert isinstance(source._sources[0], CodexSource)
-    finally:
-        cfg.debug_mode = prev_debug
-        cfg.llm.api_source = prev_source
+def test_default_source_is_provider_neutral(monkeypatch):
+    monkeypatch.setattr(ConfigManager(), "debug_mode", False)
+    source = default_source()
+    assert isinstance(source, ChainedSource)
+    assert isinstance(source._sources[0], LLMSource)
 
 
 def test_chained_source_falls_back_when_primary_empty():
