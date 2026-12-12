@@ -10,7 +10,7 @@ from PIL import Image
 from pydantic import BaseModel
 from werkzeug.datastructures import FileStorage
 
-from web_app.data_interface import DataInterface as BaseDataInterface
+from web_app.data_interface import DataClass, DataInterface as BaseDataInterface
 from web_app.config import ConfigManager
 from web_app.users import User
 from web_app.logging_utils import log_event
@@ -54,6 +54,8 @@ class Metadata(BaseModel):
 class DataInterface(BaseDataInterface):
     """Data interface for file storage operations."""
 
+    data_class = DataClass.ENCRYPTED
+
     def __init__(self) -> None:
         super().__init__()
         self.data_sub_dirname = "file_store"
@@ -79,6 +81,9 @@ class DataInterface(BaseDataInterface):
         stream to a temp file first (see _stream_upload), then edit_metadata().
         """
         return self.edit_model(self.metadata_file, Metadata)
+
+    def store_directory(self) -> Path:
+        return self.file_store_dir
 
     @staticmethod
     def _normalise_path(path: str, *, allow_root: bool = False) -> str:
@@ -301,7 +306,7 @@ class DataInterface(BaseDataInterface):
         metadata = self.get_metadata()
         user_metadata = metadata.users.get(user.id)
         if not user_metadata:
-            raise FileNotFoundError(folder_path)
+            raise FileNotFoundError('Folder not found')
         prefix = f'{folder_path}/'
         files = [
             (entry_path, self.files_dir / str(entry.crc))
@@ -309,7 +314,7 @@ class DataInterface(BaseDataInterface):
             if (entry_path := self._entry_path(entry)).startswith(prefix)
         ]
         if not files and folder_path not in user_metadata.folders:
-            raise FileNotFoundError(folder_path)
+            raise FileNotFoundError('Folder not found')
         return files
 
     def get_file_path(self, filename: str, user: User) -> Path:
@@ -319,13 +324,13 @@ class DataInterface(BaseDataInterface):
         user_metadata = metadata.users.get(user.id)
 
         if not user_metadata:
-            raise FileNotFoundError(f"User {user.id} has no files")
+            raise FileNotFoundError('File not found')
 
         for user_file in user_metadata.files:
             if self._entry_path(user_file) == target_path:
                 return self.files_dir / str(user_file.crc)
 
-        raise FileNotFoundError(f"File {filename} not found for user {user.id}")
+        raise FileNotFoundError('File not found')
 
     def delete_file(self, filename: str, user: User) -> None:
         """Delete a file from the user's storage."""
@@ -337,7 +342,7 @@ class DataInterface(BaseDataInterface):
                 None,
             ) if user_metadata else None
             if entry is None:
-                raise FileNotFoundError(f'File {filename} not found for user {user.id}')
+                raise FileNotFoundError('File not found')
             user_metadata.files.remove(entry)
             self._cleanup_unreferenced(metadata)
 
@@ -348,7 +353,7 @@ class DataInterface(BaseDataInterface):
             user_metadata = metadata.users.get(user.id)
 
             if not user_metadata:
-                raise FileNotFoundError(f"File: {path} not found for user: {user.id}")
+                raise FileNotFoundError('File not found')
 
             is_folder = target_path in user_metadata.folders
             removed = [
@@ -356,7 +361,7 @@ class DataInterface(BaseDataInterface):
                 if self._entry_path(entry) == target_path or self._entry_path(entry).startswith(f'{target_path}/')
             ]
             if not removed and not is_folder:
-                raise FileNotFoundError(f"File: {path} not found for user: {user.id}")
+                raise FileNotFoundError('File not found')
 
             user_metadata.files = [entry for entry in user_metadata.files if entry not in removed]
             user_metadata.folders = [
@@ -382,7 +387,7 @@ class DataInterface(BaseDataInterface):
                     for entry in user_metadata.files
                 )
                 if not exists:
-                    raise FileNotFoundError(f'{target_path} not found')
+                    raise FileNotFoundError('Selected items were not found')
 
             user_metadata.files = [
                 entry for entry in user_metadata.files
@@ -509,7 +514,7 @@ class DataInterface(BaseDataInterface):
             self._entry_path(entry).startswith(f'{source_path}/') for entry in user_metadata.files
         )
         if not source_files and not is_folder:
-            raise FileNotFoundError(source_path)
+            raise FileNotFoundError('File not found')
         affected_paths = {
             self._entry_path(entry) for entry in user_metadata.files
             if self._entry_path(entry) == source_path or self._entry_path(entry).startswith(f'{source_path}/')
@@ -557,7 +562,7 @@ class DataInterface(BaseDataInterface):
                 file_path.startswith(f'{source_path}/') for file_path in file_paths
             )
             if not has_files and not source_is_folder[source_path]:
-                raise FileNotFoundError(f'{source_path} not found')
+                raise FileNotFoundError('Selected items were not found')
             if source_is_folder[source_path] and (
                 destination_path == source_path or destination_path.startswith(f'{source_path}/')
             ):
@@ -759,7 +764,7 @@ class DataInterface(BaseDataInterface):
         except Exception as e:
             log_event(
                 "file_store", "file_store.thumbnail_lookup_failed",
-                level=logging.ERROR, filename=filename, exc_info=e,
+                level=logging.ERROR, exc_info=e,
                 error_type=type(e).__name__,
             )
             return None

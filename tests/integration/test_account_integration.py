@@ -22,6 +22,9 @@ def _load_users(data_root: Path) -> dict:
 @pytest.mark.integration
 class TestAccountDeletionIntegration:
     def test_delete_account_removes_sub_app_data(self, server_url, server_data_root, server_stores):
+        from web_app.file_store.data_interface import (
+            DataInterface as FileStoreData, FileMetadata, UserFileEntry, UserMetadata as FileStoreUser,
+        )
         from web_app.tubio.data_interface import AudioMetadata, DataInterface as TubioData
 
         username = f"integration_user_{uuid.uuid4().hex[:8]}"
@@ -74,7 +77,6 @@ class TestAccountDeletionIntegration:
         file_store_dir = server_data_root / "file_store"
         file_store_files_dir = file_store_dir / "files"
         file_store_thumb_dir = file_store_dir / "thumbnails"
-        file_store_metadata_file = file_store_dir / "metadata.json"
         file_store_crc = 70000123
 
         file_store_files_dir.mkdir(parents=True, exist_ok=True)
@@ -82,29 +84,15 @@ class TestAccountDeletionIntegration:
         (file_store_files_dir / str(file_store_crc)).write_bytes(b"blob")
         (file_store_thumb_dir / f"{file_store_crc}.jpg").write_bytes(b"thumb")
 
-        file_store_metadata = {
-            "users": {
-                username: {
-                    "user_id": username,
-                    "files": [
-                        {
-                            "crc": file_store_crc,
-                            "original_name": "integration_file.txt",
-                        }
-                    ],
-                }
-            },
-            "files": {
-                str(file_store_crc): {
-                    "crc": file_store_crc,
-                    "original_name": "integration_file.txt",
-                    "size": 4,
-                    "upload_date": "2026-01-01T00:00:00",
-                    "mime_type": "text/plain",
-                }
-            },
-        }
-        file_store_metadata_file.write_text(json.dumps(file_store_metadata, indent=2), encoding="utf-8")
+        file_store = FileStoreData()
+        with file_store.edit_metadata() as metadata:
+            metadata.files[file_store_crc] = FileMetadata(
+                crc=file_store_crc, original_name="integration_file.txt", size=4,
+                upload_date="2026-01-01T00:00:00", mime_type="text/plain",
+            )
+            metadata.users[username] = FileStoreUser(user_id=username, files=[
+                UserFileEntry(crc=file_store_crc, original_name="integration_file.txt"),
+            ])
 
         delete_response = session.post(
             f"{server_url}/account/delete",
@@ -128,10 +116,9 @@ class TestAccountDeletionIntegration:
         assert not (tubio_thumb_dir / f"{tubio_audio_crc}.jpg").exists()
 
         # FileStore cleanup checks
-        with open(file_store_metadata_file, "r", encoding="utf-8") as f:
-            file_store_metadata_after = json.load(f)
-        assert username not in file_store_metadata_after.get("users", {})
-        assert str(file_store_crc) not in file_store_metadata_after.get("files", {})
+        file_store_metadata_after = file_store.get_metadata()
+        assert username not in file_store_metadata_after.users
+        assert file_store_crc not in file_store_metadata_after.files
         assert not (file_store_files_dir / str(file_store_crc)).exists()
         assert not (file_store_thumb_dir / f"{file_store_crc}.jpg").exists()
 

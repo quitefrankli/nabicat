@@ -288,7 +288,7 @@ def api_push():
     except (gzip.BadGzipFile, EOFError, zlib.error) as error:
         log_event(
             "api", "api.data_push_rejected", level=logging.WARNING,
-            user=user, name=name, reason="invalid_encoding", status=400,
+            user=user, reason="invalid_encoding", status=400,
             error_type=type(error).__name__, exc_info=True,
         )
         return jsonify({"error": "Invalid compressed file data"}), 400
@@ -299,7 +299,7 @@ def api_push():
             exc_info=True,
         )
         return jsonify({"error": str(error)}), 400
-    log_event("api", "api.data_pushed", user=user, name=name, bytes=uploaded_bytes)
+    log_event("api", "api.data_pushed", user=user, bytes=uploaded_bytes)
     return jsonify({"success": True, "message": "Data pushed successfully"}), 200
 
 @api_api.route("/pull", methods=["POST"])
@@ -323,12 +323,12 @@ def api_pull():
     except FileNotFoundError as e:
         log_event(
             "api", "api.data_pull_failed",
-            level=logging.WARNING, user=user, name=name, reason="not_found",
+            level=logging.WARNING, user=user, reason="not_found",
             error_type=type(e).__name__, exc_info=True,
         )
         return jsonify({"error": str(e)}), 404
 
-    log_event("api", "api.data_pulled", user=user, name=name, bytes=size)
+    log_event("api", "api.data_pulled", user=user, bytes=size)
     return file_download_response(path, name)
 
 @api_api.route("/delete", methods=["POST"])
@@ -351,12 +351,12 @@ def api_delete():
     except FileNotFoundError as e:
         log_event(
             "api", "api.data_delete_failed",
-            level=logging.WARNING, user=user, name=name, reason="not_found",
+            level=logging.WARNING, user=user, reason="not_found",
             error_type=type(e).__name__, exc_info=True,
         )
         return jsonify({"error": str(e)}), 404
 
-    log_event("api", "api.data_deleted", user=user, name=name)
+    log_event("api", "api.data_deleted", user=user)
     return jsonify({"success": True, "message": "Data deleted successfully"}), 200
 
 @api_api.route("/list", methods=["POST"])

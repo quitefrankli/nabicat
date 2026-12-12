@@ -244,6 +244,7 @@ class TestRequestLogging:
             scanner_path_segment_names=frozenset(),
             scanner_path_segment_prefixes=(),
             debug_mode=False,
+            request_log_path_redacted_apps=frozenset(),
         )
         with app_context.test_request_context("/example", method="GET", environ_base={"REMOTE_ADDR": "127.0.0.1"}), \
              patch("web_app.web_routes.ConfigManager", return_value=config), \
@@ -267,6 +268,7 @@ class TestRequestLogging:
             scanner_path_segment_names=frozenset(),
             scanner_path_segment_prefixes=(),
             debug_mode=False,
+            request_log_path_redacted_apps=frozenset(),
         )
         user = User(username="alice", password="password", folder="alice", is_admin=False)
         with app_context.test_request_context("/example", method="GET", environ_base={"REMOTE_ADDR": "127.0.0.1"}), \

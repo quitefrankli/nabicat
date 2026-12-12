@@ -20,6 +20,11 @@ from web_app.file_store.data_interface import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_keyholder):
+    """File Store metadata is encrypted, so these tests run with the server unlocked."""
+
+
 @pytest.fixture
 def test_user():
     """Create a regular test user"""
@@ -642,7 +647,7 @@ class TestFileStoreRoutes:
 
         assert response.status_code == 200
         assert '"event": "file_store.download"' in caplog.text
-        assert '"path": "test.txt"' in caplog.text
+        assert 'test.txt' not in caplog.text
 
     @patch('web_app.file_store.DataInterface')
     def test_download_file_uses_display_filename(self, mock_di_class, client, auth_mock, tmp_path):
@@ -698,7 +703,7 @@ class TestFileStoreRoutes:
 
         assert response.status_code == 200
         assert '"event": "file_store.download_folder"' in caplog.text
-        assert '"path": "reports"' in caplog.text
+        assert 'reports' not in caplog.text
         with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
             assert archive.read('reports/2026/budget.csv') == b'budget'
 

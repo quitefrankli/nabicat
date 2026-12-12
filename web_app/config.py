@@ -605,6 +605,9 @@ class ConfigManager:
         self.request_id_header = "X-Request-ID"
         self.request_log_warning_status = 400
         self.request_log_error_status = 500
+        # Apps whose URLs embed encrypted data (file names); their request
+        # events log only the route template, never the path.
+        self.request_log_path_redacted_apps = frozenset({"file_store"})
         # rmw_lock lease TTL, acquisition deadline, and renewal cadence. Active
         # holders renew; crashed holders expire after the TTL.
         self.rmw_lock_timeout_s = 10

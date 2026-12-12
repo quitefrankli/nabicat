@@ -50,6 +50,11 @@ def _request_app() -> str:
     return blueprint.split(".", 1)[0].removesuffix("_api")
 
 
+def _request_log_path() -> str | None:
+    app = getattr(g, "request_app", None) or _request_app()
+    return None if app in ConfigManager().request_log_path_redacted_apps else request.path
+
+
 def before_request():
     config = ConfigManager()
     g.request_id = uuid.uuid4().hex
@@ -92,7 +97,7 @@ def before_request():
         g.request_app,
         "request.started",
         method=request.method,
-        path=request.path,
+        path=_request_log_path(),
         route=request.url_rule.rule if request.url_rule else None,
     )
 
@@ -136,7 +141,7 @@ def after_request(response: Response) -> Response:
             "request.completed",
             level=level,
             method=request.method,
-            path=request.path,
+            path=_request_log_path(),
             route=request.url_rule.rule if request.url_rule else None,
             status=status,
             duration_ms=round((time.monotonic_ns() - started_ns) / 1_000_000, 3),
@@ -154,7 +159,7 @@ def teardown_request(error: BaseException | None) -> None:
         level=logging.ERROR,
         exc_info=error,
         method=request.method,
-        path=request.path,
+        path=_request_log_path(),
         route=request.url_rule.rule if request.url_rule else None,
         error_type=type(error).__name__,
     )

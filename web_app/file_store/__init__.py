@@ -15,6 +15,7 @@ from web_app.auth import cur_user
 from web_app.blueprint_registration import register_app_name, require_login_blueprint
 from web_app.auth import limiter
 from web_app.config import ConfigManager
+from web_app.encryption.routes import require_unlocked_blueprint
 from web_app.file_store.data_interface import DataInterface, format_file_size
 from web_app.logging_utils import log_event
 
@@ -29,6 +30,7 @@ file_store_api = Blueprint(
 
 
 require_login_blueprint(file_store_api)
+require_unlocked_blueprint(file_store_api, 'file_store')
 register_app_name(file_store_api, 'File Store')
 
 
@@ -198,7 +200,7 @@ def upload_file():
         raise
 
     log_event(
-        "file_store", "file_store.upload", user=user, base_path=base_path or '/', bytes=total_bytes,
+        "file_store", "file_store.upload", user=user, bytes=total_bytes,
         files=len(paths), folders=folder_count, source=source,
     )
 
@@ -216,7 +218,7 @@ def download_file(filename: str):
     _check_image_cache_request(file_path.name, user)
     log_event(
         "file_store", "file_store.download",
-        user=user, bytes=file_path.stat().st_size, path=filename,
+        user=user, bytes=file_path.stat().st_size,
     )
     response = send_file(file_path, as_attachment=True, download_name=PurePosixPath(filename).name)
 
@@ -271,7 +273,7 @@ def download_folder(folder_path: str):
     log_event(
         "file_store", "file_store.download_folder",
         user=user, bytes=sum(file_path.stat().st_size for _, file_path in files),
-        files=len(files), path=folder_path,
+        files=len(files),
     )
     output: queue.Queue[bytes | None] = queue.Queue(
         maxsize=ConfigManager().file_store.archive_stream_queue_chunks,
@@ -343,11 +345,11 @@ def delete_file(filename):
     except FileNotFoundError:
         log_event(
             "file_store", "file_store.delete_missing",
-            level=logging.WARNING, user=user, path=filename,
+            level=logging.WARNING, user=user,
         )
         flash('File not found or could not be deleted.', 'error')
         return redirect(url_for('.index'))
-    log_event("file_store", "file_store.delete", user=user, path=filename)
+    log_event("file_store", "file_store.delete", user=user)
     flash('File deleted successfully!', 'success')
 
     return redirect(url_for('.index'))
@@ -364,12 +366,12 @@ def create_folder():
     except ValueError as error:
         log_event(
             "file_store", "file_store.folder_create_rejected",
-            level=logging.WARNING, user=user, path=path,
+            level=logging.WARNING, user=user,
             reason="invalid_path", error_type=type(error).__name__,
         )
         flash(str(error), 'error')
     else:
-        log_event("file_store", "file_store.folder_create", user=user, path=path)
+        log_event("file_store", "file_store.folder_create", user=user)
     return redirect(url_for('.index', path=request.form.get('parent', '')))
 
 
@@ -388,7 +390,7 @@ def rename_file():
         )
         flash(str(error), 'error')
     else:
-        log_event("file_store", "file_store.rename", user=user, source=source)
+        log_event("file_store", "file_store.rename", user=user)
         flash('File renamed successfully!', 'success')
     return redirect(url_for('.index', path=request.form.get('parent', ''), mode='list'))
 
@@ -403,16 +405,12 @@ def move_path():
     except (ValueError, FileNotFoundError) as error:
         log_event(
             "file_store", "file_store.move_rejected",
-            level=logging.WARNING, user=user, destination=destination,
-            reason="invalid_move", source=source,
-            error_type=type(error).__name__,
+            level=logging.WARNING, user=user,
+            reason="invalid_move", error_type=type(error).__name__,
         )
         flash(str(error), 'error')
     else:
-        log_event(
-            "file_store", "file_store.move",
-            user=user, destination=destination, source=source,
-        )
+        log_event("file_store", "file_store.move", user=user)
     return redirect(url_for('.index', path=request.form.get('parent', '')))
 
 
@@ -426,7 +424,7 @@ def move_selected():
     except (ValueError, FileNotFoundError) as error:
         log_event(
             "file_store", "file_store.bulk_move_rejected",
-            level=logging.WARNING, user=user, destination=destination,
+            level=logging.WARNING, user=user,
             files=len(paths), reason="invalid_move",
             error_type=type(error).__name__,
         )
@@ -434,7 +432,7 @@ def move_selected():
     else:
         log_event(
             "file_store", "file_store.bulk_move",
-            user=user, destination=destination or '/', files=len(paths),
+            user=user, files=len(paths),
         )
         flash(f'Moved {len(paths)} item(s) successfully!', 'success')
     return redirect(url_for('.index', path=request.form.get('parent', ''), mode='list'))

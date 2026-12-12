@@ -3,4 +3,5 @@
 Authenticated file and folder management under `/file_store`, including uploads, downloads, thumbnails, moves, and bulk deletion.
 
 - Metadata writes use `DataInterface.edit_metadata`.
+- `metadata.json` is an encrypted store; file blobs and thumbnails are not yet. Every route except static files requires the server to be unlocked. File names and paths are encrypted data: never log them (request events for this app log only the route template), and keep them out of exception messages that get logged.
 - The image grid's lazy loader lives in `static/script.js`.

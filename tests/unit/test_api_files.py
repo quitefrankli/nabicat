@@ -13,6 +13,11 @@ from web_app.users import User
 from web_app.api_auth import issue_api_token
 
 
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_keyholder):
+    """File Store metadata is encrypted, so these tests run with the server unlocked."""
+
+
 @pytest.fixture
 def storage(client, monkeypatch, tmp_path):
     from web_app.api import api_api

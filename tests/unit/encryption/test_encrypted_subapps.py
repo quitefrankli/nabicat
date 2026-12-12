@@ -1,4 +1,4 @@
-"""End-to-end behaviour of the encrypted Todoist, Metrics and Tubio stores."""
+"""End-to-end behaviour of the encrypted Todoist, Metrics, Tubio and File Store stores."""
 
 import pytest
 
@@ -27,17 +27,28 @@ def _tubio_file():
     return ConfigManager().save_data_path / "tubio" / "metadata.json"
 
 
-def test_goals_metrics_and_playlists_are_stored_encrypted_and_shown(client, user, unlocked_keyholder):
+def _file_store_file():
+    return ConfigManager().save_data_path / "file_store" / "metadata.json"
+
+
+def test_goals_metrics_playlists_and_file_names_are_stored_encrypted_and_shown(
+    client, user, unlocked_keyholder,
+):
+    from io import BytesIO
+
     client.post("/todoist/goal/new", data={"name": "Run a marathon", "description": "In spring"})
     client.post("/metrics/new", data={"name": "Resting heart rate", "units": "bpm", "description": ""})
     client.post("/tubio/create_playlist", data={"playlist_name": "Late night jazz"})
+    client.post("/file_store/upload", data={"file": (BytesIO(b"hi"), "tax-return-2026.pdf")})
 
     assert b"Run a marathon" not in _goals_file().read_bytes()
     assert b"Resting heart rate" not in _metrics_file().read_bytes()
     assert b"Late night jazz" not in _tubio_file().read_bytes()
+    assert b"tax-return-2026" not in _file_store_file().read_bytes()
     assert "Run a marathon" in client.get("/todoist/").get_data(as_text=True)
     assert "Resting heart rate" in client.get("/metrics/").get_data(as_text=True)
     assert "Late night jazz" in client.get("/tubio/").get_data(as_text=True)
+    assert "tax-return-2026.pdf" in client.get("/file_store/").get_data(as_text=True)
 
 
 def test_backup_holds_keyring_and_encrypted_data_that_restores(client, user, unlocked_keyholder):
@@ -112,8 +123,21 @@ def test_account_deletion_is_refused_while_locked(client, user, keyholder, caplo
     assert "encrypted_data_locked" in caplog.text
 
 
+def test_locked_file_store_shows_locked_page_and_json_error_and_changes_nothing(client, user, keyholder):
+    from io import BytesIO
+
+    assert client.get("/file_store/", headers=PAGE).status_code == 503
+    response = client.post(
+        "/file_store/upload",
+        data={"file": (BytesIO(b"hi"), "notes.txt")},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert response.status_code == 503
+    assert "locked" in response.get_json()["error"]
+    assert not _file_store_file().exists()
+
+
 def test_unencrypted_features_work_while_locked(client, user, keyholder):
-    assert client.get("/file_store/", headers=PAGE).status_code == 200
     assert client.get("/api/health").status_code == 200
     client.get("/account/logout")
     assert client.get("/account/login", headers=PAGE).status_code == 200

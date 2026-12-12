@@ -6,6 +6,11 @@ from unittest.mock import patch
 from web_app.app import SetCookieNoStoreMiddleware
 
 
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_keyholder):
+    """Tubio and File Store data are encrypted, so these tests run with the server unlocked."""
+
+
 class TestCacheFiles:
     """Test that cache-related files exist and are valid"""
 
@@ -176,7 +181,7 @@ class TestTubioCacheHeaders:
 
 
 
-    def test_tubio_thumbnail_has_cache_headers(self, client, auth_mock, tmp_path, unlocked_keyholder):
+    def test_tubio_thumbnail_has_cache_headers(self, client, auth_mock, tmp_path):
         from unittest.mock import patch
         from PIL import Image
 

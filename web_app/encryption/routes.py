@@ -28,15 +28,40 @@ require_admin_blueprint(encryption_api)
 register_app_name(encryption_api, "Encryption")
 
 
+def require_unlocked_blueprint(blueprint: Blueprint, app: str) -> None:
+    """Serve a blueprint whose routes use encrypted data only while unlocked.
+
+    Checking up front keeps a locked store from surfacing as a 500 through a
+    route's broad error handling. Pages get the locked page; other requests
+    get a JSON 503 whose ``error`` the page can show.
+    """
+    @blueprint.before_request
+    def _require_unlocked():
+        if request.endpoint != f"{blueprint.name}.static":
+            client.require_unlocked()
+
+    @blueprint.errorhandler(EncryptedDataLocked)
+    def _encrypted_data_locked(error: EncryptedDataLocked):
+        if is_page_navigation():
+            return encrypted_data_locked(error)
+        log_event(
+            app, f"{app}.locked_request_rejected", level=logging.WARNING,
+            route=request.url_rule.rule if request.url_rule else None,
+            method=request.method, status=503,
+        )
+        return {"error": _LOCKED_MESSAGE}, 503
+
+
 @encryption_api.app_errorhandler(EncryptedDataLocked)
 def encrypted_data_locked(_error: EncryptedDataLocked):
     log_event(
         "encryption", "encryption.locked_request_rejected", level=logging.WARNING,
-        path=request.path, method=request.method, status=503,
+        route=request.url_rule.rule if request.url_rule else None,
+        method=request.method, status=503,
     )
     if is_page_navigation():
         return render_template("encryption_locked.html"), 503
-    return "Encrypted data is locked until an admin unlocks the server.", 503
+    return _LOCKED_MESSAGE, 503
 
 
 @encryption_api.app_errorhandler(EncryptedDataIntegrityError)
@@ -95,6 +120,8 @@ def lock():
     flask.flash("Encrypted data is locked.", category="success")
     return flask.redirect(flask.url_for(".unlock_page"))
 
+
+_LOCKED_MESSAGE = "Encrypted data is locked until an admin unlocks the server."
 
 _UNLOCK_REJECTED_MESSAGES = {
     "wrong_passphrase": "That passphrase is not correct.",

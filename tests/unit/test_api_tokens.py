@@ -8,6 +8,11 @@ from web_app.data_interface import DataInterface
 from web_app.users import User
 
 
+@pytest.fixture(autouse=True)
+def _unlocked(unlocked_keyholder):
+    """File Store metadata is encrypted, so these tests run with the server unlocked."""
+
+
 @pytest.fixture
 def token_client(monkeypatch, tmp_path):
     config = ConfigManager()
