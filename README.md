@@ -72,12 +72,12 @@ register host .ssh creds as github ssh key
 
 then run client side setup
 
-`source setup_server.sh && run_client_side $CLOUD_PROVIDER`
+`source setup_server.sh && run_client_side`
 
-CLOUD_PROVIDER is either aws or oci (aws doesn't work atm as the instance doesnt have enough storage)
+The server runs on Oracle Cloud (OCI); the infrastructure lives in `terraform/oci`.
 
 register the generated ip address with your domain name
-`export SERVER_IP_ADDR=$(terraform -chdir=terraform/$CLOUD_PROVIDER output server_ip_addr | sed 's/\"//g')`
+`export SERVER_IP_ADDR=$(terraform -chdir=terraform/oci output server_ip_addr | sed 's/\"//g')`
 
 it may take a while for the ip to be associated with the domain, but once it's done run the final step.
 Make sure to replace the email with your own for certbot
@@ -151,7 +151,7 @@ sudo systemctl restart meridian
 
 to bring down the server
 
-`terraform -chdir=terraform/$CLOUD_PROVIDER destroy`
+`terraform -chdir=terraform/oci destroy`
 
 ## Updating Server
 

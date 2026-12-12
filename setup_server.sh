@@ -2,19 +2,11 @@ function run_client_side()
 (
 	set -exo pipefail
 
-	# $1 - cloud provider (aws, oci)
-	if [ -z "$1" ]
-	then
-		echo "cloud provider not specified"
-		exit 1
-	fi
-
-	# deploy infrastructure
-	CLOUD_PROVIDER=$1
-	terraform -chdir=terraform/$CLOUD_PROVIDER init
-	terraform -chdir=terraform/$CLOUD_PROVIDER plan
-	terraform -chdir=terraform/$CLOUD_PROVIDER apply -auto-approve
-	export SERVER_IP_ADDR=$(terraform -chdir=terraform/$CLOUD_PROVIDER output server_ip_addr | sed 's/\"//g')
+	# deploy infrastructure (Oracle Cloud)
+	terraform -chdir=terraform/oci init
+	terraform -chdir=terraform/oci plan
+	terraform -chdir=terraform/oci apply -auto-approve
+	export SERVER_IP_ADDR=$(terraform -chdir=terraform/oci output server_ip_addr | sed 's/\"//g')
 
 	echo "Waiting for server to come online..."
 	until ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new ubuntu@$SERVER_IP_ADDR true 2>/dev/null; do
