@@ -867,3 +867,37 @@ def test_duplicate_playlist_entries_have_unique_dom_identity(app):
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
+
+
+def test_remove_orphans_keeps_tracks_and_reports_missing_audio(tubio_data):
+    import os
+    import time
+
+    tracks = {
+        101: AudioMetadata(crc=101, title="Cached", is_cached=True),
+        202: AudioMetadata(crc=202, title="Cached but lost", is_cached=True),
+        303: AudioMetadata(crc=303, title="Not cached"),
+    }
+    with tubio_data.edit_metadata() as metadata:
+        metadata.audios.update(tracks)
+        metadata.get_user("listener").get_playlist().audio_crcs = list(tracks)
+    files = {
+        "audio/101.m4a": True, "thumbnails/101.jpg": True, "thumbnails/303.jpg": True,
+        # Leftovers: a failed transcode's source, a track that never reached metadata,
+        # and a thumbnail from before Tubio deleted them with their tracks.
+        "audio/909.webm": False, "audio/909.m4a": False, "thumbnails/808.jpg": False,
+    }
+    old = time.time() - 2 * ConfigManager().orphan_min_age_s
+    for name in files:
+        path = tubio_data.app_dir / name
+        tubio_data.atomic_write(path, data=b"media")
+        os.utime(path, (old, old))
+
+    report = tubio_data.remove_orphans(dry_run=False)
+
+    assert report.summary == "tubio: removed 3 orphaned file(s) (15 bytes), 0 failed, 1 missing"
+    assert "tubio/audio/202.m4a: missing" in report.details
+    assert {name for name in files if (tubio_data.app_dir / name).exists()} == {
+        name for name, kept in files.items() if kept
+    }
+    assert tubio_data.get_metadata().audios == tracks

@@ -1,6 +1,8 @@
 """Unit tests for data_interface module"""
 
 import json
+import os
+import time
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
@@ -8,7 +10,7 @@ import pytest
 from pydantic import BaseModel
 
 from web_app.config import ConfigManager
-from web_app.data_interface import DataClass, DataInterface
+from web_app.data_interface import DataClass, DataInterface, OrphanScan
 from web_app.encryption.errors import EncryptedDataIntegrityError, EncryptedDataLocked
 from web_app.users import User
 
@@ -399,3 +401,65 @@ def test_unencrypted_store_writes_plain_json(config):
     DataInterface()._save_model(path, _Record(secret="visible"))
 
     assert b"visible" in path.read_bytes()
+
+
+class _Blobs(BaseModel):
+    names: list[str] = []
+
+
+class _BlobStore(DataInterface):
+    """A minimal store whose metadata lists the blob files it references."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.root = ConfigManager().save_data_path / "blobs"
+        self.metadata_file = self.root / "metadata.json"
+
+    def orphan_metadata_path(self):
+        return self.metadata_file
+
+    def orphan_scan(self) -> OrphanScan:
+        blobs = self.load_model(self.metadata_file, _Blobs) or _Blobs()
+        referenced = frozenset(self.root / "data" / name for name in blobs.names)
+        return OrphanScan(directories=(self.root / "data",), referenced=referenced, required=referenced)
+
+
+def _write_blob(store: _BlobStore, name: str, *, age_s: float) -> None:
+    path = store.root / "data" / name
+    store.atomic_write(path, data=b"blob")
+    stamp = time.time() - age_s
+    os.utime(path, (stamp, stamp))
+
+
+def test_remove_orphans_removes_only_old_unreferenced_files(config):
+    store = _BlobStore()
+    day = config.orphan_min_age_s
+    store._save_model(store.metadata_file, _Blobs(names=["kept", "lost"]))
+    _write_blob(store, "kept", age_s=2 * day)
+    _write_blob(store, "orphan", age_s=2 * day)
+    _write_blob(store, "uploading", age_s=60)
+
+    dry = store.remove_orphans(dry_run=True)
+    assert dry.details == ["blobs/data/orphan: would remove (4 bytes)", "blobs/data/lost: missing"]
+    assert dry.summary == "blobs: would remove 1 orphaned file(s) (4 bytes), 0 failed, 1 missing"
+    assert (store.root / "data" / "orphan").exists()
+
+    applied = store.remove_orphans(dry_run=False)
+    assert applied.details[0] == "blobs/data/orphan: removed (4 bytes)"
+    assert applied.failed == 0
+    assert sorted(path.name for path in (store.root / "data").iterdir()) == ["kept", "uploading"]
+    assert store.load_model(store.metadata_file, _Blobs).names == ["kept", "lost"]
+
+    again = store.remove_orphans(dry_run=False)
+    assert again.summary == "blobs: removed 0 orphaned file(s) (0 bytes), 0 failed, 1 missing"
+
+
+def test_remove_orphans_refuses_a_store_without_metadata(config):
+    store = _BlobStore()
+    _write_blob(store, "precious", age_s=2 * config.orphan_min_age_s)
+
+    report = store.remove_orphans(dry_run=False)
+
+    assert report.summary == "blobs: skipped (metadata_missing)"
+    assert report.failed == 1
+    assert (store.root / "data" / "precious").exists()

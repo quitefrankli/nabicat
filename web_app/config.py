@@ -650,6 +650,9 @@ class ConfigManager:
         self.rmw_lock_timeout_s = 10
         self.rmw_lock_blocking_timeout_s = 5.0
         self.rmw_lock_renewal_interval_s = 3.0
+        # Unreferenced data files younger than this may belong to an upload,
+        # download or transcode in progress, so orphan removal keeps them.
+        self.orphan_min_age_s = 24 * 60 * 60
         self.app_data_file_mode = 0o600
         self.app_data_dir_mode = 0o700
         self.private_data_umask = 0o077

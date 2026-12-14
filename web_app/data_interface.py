@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import random
 import shutil
+import stat
 import string
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -19,7 +23,9 @@ from pydantic import BaseModel
 from web_app.config import ConfigManager
 from web_app.encryption import client as encryption_client
 from web_app.encryption.cipher import is_sealed
-from web_app.encryption.errors import EncryptedDataIntegrityError
+from web_app.encryption.errors import EncryptedDataIntegrityError, EncryptedDataLocked
+from web_app.logging_utils import log_event
+from web_app.maintenance import MaintenanceReport
 from web_app.users import User, UsersFile
 
 Model = TypeVar("Model", bound=BaseModel)
@@ -30,6 +36,16 @@ class DataClass(StrEnum):
 
     ENCRYPTED = "encrypted"
     UNENCRYPTED = "unencrypted"
+
+
+@dataclass(frozen=True)
+class OrphanScan:
+    """The data files a store's metadata references, within the directories it owns."""
+
+    directories: tuple[Path, ...]
+    referenced: frozenset[Path]
+    # The subset of referenced files the metadata says are stored; reported if missing.
+    required: frozenset[Path]
 
 
 class DataInterface:
@@ -201,6 +217,100 @@ class DataInterface:
     
     def delete_user_data(self, user: User) -> None:
         raise NotImplementedError("Method not overriden")
+
+    def orphan_metadata_path(self) -> Path | None:
+        """The metadata file guarding this store's data files; None if it has no orphan scan.
+
+        Its lock is held while orphans are found and removed, so stores must commit
+        new data files under that lock (or let the minimum orphan age cover them).
+        """
+        return None
+
+    def orphan_scan(self) -> OrphanScan:
+        """Describe the files the metadata references; called under the metadata lock."""
+        raise NotImplementedError("Method not overriden")
+
+    def remove_orphans(self, dry_run: bool) -> MaintenanceReport:
+        """Find, and unless dry_run remove, data files that the metadata does not reference.
+
+        Only top-level files older than ``orphan_min_age_s`` count. The store is named
+        after its directory, which is also the subapp that its log events belong to.
+        """
+        metadata_path = self.orphan_metadata_path()
+        if metadata_path is None:
+            raise NotImplementedError("Store has no orphan scan")
+        store = metadata_path.parent.name
+        cutoff = time.time() - ConfigManager().orphan_min_age_s
+        with self._model_lock(metadata_path):
+            try:
+                scan = self.orphan_scan()
+            except EncryptedDataLocked as error:
+                return self._orphan_failure(store, dry_run, "locked", error)
+            files = self._data_files(scan.directories)
+            # A missing metadata file scans as empty, which would make every file an orphan.
+            if files and not metadata_path.exists():
+                return self._orphan_failure(store, dry_run, "metadata_missing")
+
+            orphans = sorted(
+                (path, info.st_size) for path, info in files.items()
+                if path not in scan.referenced and info.st_mtime < cutoff
+            )
+            missing = sorted(path for path in scan.required if not path.exists())
+            verb = "would remove" if dry_run else "removed"
+            report = MaintenanceReport(summary="")
+            removed_bytes = 0
+            for path, size in orphans:
+                name = path.relative_to(metadata_path.parent).as_posix()
+                if not dry_run:
+                    try:
+                        self.atomic_delete(path)
+                    except OSError as error:
+                        report.failed += 1
+                        report.details.append(f"{store}/{name}: FAILED: {type(error).__name__}")
+                        log_event(
+                            store, f"{store}.orphan_remove_failed", level=logging.WARNING,
+                            file=name, exc_info=error, error_type=type(error).__name__,
+                        )
+                        continue
+                report.details.append(f"{store}/{name}: {verb} ({size} bytes)")
+                removed_bytes += size
+        for path in missing:
+            report.details.append(f"{store}/{path.relative_to(metadata_path.parent).as_posix()}: missing")
+
+        handled = len(orphans) - report.failed
+        report.summary = (
+            f"{store}: {verb} {handled} orphaned file(s) ({removed_bytes} bytes), "
+            f"{report.failed} failed, {len(missing)} missing"
+        )
+        log_event(
+            store, f"{store}.orphan_cleanup_completed", dry_run=dry_run,
+            orphans=handled, bytes=removed_bytes, failed=report.failed, missing=len(missing),
+        )
+        return report
+
+    @staticmethod
+    def _data_files(directories: tuple[Path, ...]) -> dict[Path, os.stat_result]:
+        files = {}
+        for directory in directories:
+            if not directory.is_dir():
+                continue
+            for path in directory.iterdir():
+                try:
+                    info = path.stat()
+                except FileNotFoundError:
+                    continue  # removed meanwhile, e.g. a finished upload's spool file
+                if stat.S_ISREG(info.st_mode):
+                    files[path] = info
+        return files
+
+    def _orphan_failure(
+        self, store: str, dry_run: bool, reason: str, error: BaseException | None = None,
+    ) -> MaintenanceReport:
+        log_event(
+            store, f"{store}.orphan_cleanup_failed", level=logging.WARNING, dry_run=dry_run,
+            reason=reason, exc_info=error, error_type=type(error).__name__ if error else None,
+        )
+        return MaintenanceReport(summary=f"{store}: skipped ({reason})", failed=1)
     
     def backup_data(self, backup_dir: Path) -> None:
         if type(self) != DataInterface:

@@ -25,6 +25,19 @@ class MaintenanceJob:
     run: Callable[[bool], MaintenanceReport]
 
 
+def remove_orphaned_data(dry_run: bool) -> MaintenanceReport:
+    """Run the orphan scan of every data store that has one; see ``DataInterface.remove_orphans``."""
+    from web_app.data_registry import get_all_data_interfaces
+
+    stores = (interface() for interface in get_all_data_interfaces())
+    reports = [store.remove_orphans(dry_run) for store in stores if store.orphan_metadata_path() is not None]
+    return MaintenanceReport(
+        summary="; ".join(report.summary for report in reports),
+        details=[line for report in reports for line in report.details],
+        failed=sum(report.failed for report in reports),
+    )
+
+
 def get_maintenance_jobs() -> dict[str, MaintenanceJob]:
     # Imported lazily so this module stays importable without loading subapps.
     from web_app.encryption.maintenance import encrypt_plaintext_data
@@ -40,6 +53,11 @@ def get_maintenance_jobs() -> dict[str, MaintenanceJob]:
             name="encrypt-data",
             description="Encrypt plaintext files left in encrypted data stores (Todoist, Metrics, Tubio, File Store).",
             run=encrypt_plaintext_data,
+        ),
+        MaintenanceJob(
+            name="remove-orphans",
+            description="Remove old data files that no metadata references (File Store, Tubio).",
+            run=remove_orphaned_data,
         ),
     ]
     return {job.name: job for job in jobs}

@@ -13,7 +13,7 @@ from PIL import Image
 from pydantic import BaseModel
 from werkzeug.datastructures import FileStorage
 
-from web_app.data_interface import DataClass, DataInterface as BaseDataInterface
+from web_app.data_interface import DataClass, DataInterface as BaseDataInterface, OrphanScan
 from web_app.config import ConfigManager
 from web_app.encryption import client as encryption_client
 from web_app.encryption.cipher import is_sealed
@@ -857,6 +857,19 @@ class DataInterface(BaseDataInterface):
         except EncryptedDataIntegrityError:
             return False
         return True
+
+    def orphan_metadata_path(self) -> Path:
+        return self.metadata_file
+
+    def orphan_scan(self) -> OrphanScan:
+        crcs = self.get_metadata().files
+        blobs = frozenset(self.files_dir / str(crc) for crc in crcs)
+        thumbnails = frozenset(self.get_thumbnail_path(crc) for crc in crcs)
+        return OrphanScan(
+            directories=(self.files_dir, self.thumbnails_dir),
+            referenced=blobs | thumbnails,
+            required=blobs,
+        )
 
     def backup_data(self, backup_dir: Path) -> None:
         """Backup file store data to the backup directory."""

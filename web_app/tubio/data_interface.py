@@ -8,7 +8,7 @@ from pydantic import Field
 from copy import deepcopy
 from pydub import AudioSegment
 
-from web_app.data_interface import DataClass, DataInterface as BaseDataInterface
+from web_app.data_interface import DataClass, DataInterface as BaseDataInterface, OrphanScan
 from web_app.users import User
 from web_app.config import ConfigManager
 from web_app.logging_utils import log_event
@@ -214,6 +214,18 @@ class DataInterface(BaseDataInterface):
     def has_thumbnail(self, crc: int) -> bool:
         return self.get_thumbnail_path(crc).exists()
 
+    def orphan_metadata_path(self) -> Path:
+        return self.app_metadata_file
+
+    def orphan_scan(self) -> OrphanScan:
+        audios = self.get_metadata().audios
+        audio_paths = {crc: self.app_audio_dir / f"{crc}.m4a" for crc in audios}
+        return OrphanScan(
+            directories=(self.app_audio_dir, self.app_thumbnails_dir),
+            referenced=frozenset(audio_paths.values()) | {self.get_thumbnail_path(crc) for crc in audios},
+            required=frozenset(audio_paths[crc] for crc, audio in audios.items() if audio.is_cached),
+        )
+
     def delete_user_data(self, user: User) -> None:
         with self.edit_metadata() as metadata:
             if user.id not in metadata.users:
@@ -232,7 +244,6 @@ class DataInterface(BaseDataInterface):
         )
         expired_playlists = 0
         unused_crcs: set[int] = set()
-        remaining_crcs: set[int] = set()
 
         with self.edit_metadata() as metadata:
             for user_metadata in metadata.users.values():
@@ -256,16 +267,11 @@ class DataInterface(BaseDataInterface):
             for user_metadata in metadata.users.values():
                 for crc in unused_crcs:
                     user_metadata.playback_trims.pop(crc, None)
-            remaining_crcs = set(metadata.audios)
 
         for crc in unused_crcs:
             self.atomic_delete(self.app_audio_dir / f"{crc}.m4a")
+            self.atomic_delete(self.get_thumbnail_path(crc))
             log_event("tubio", "tubio.unused_audio_deleted", crc=crc)
-        if self.app_thumbnails_dir.exists():
-            remaining_stems = {str(crc) for crc in remaining_crcs}
-            for thumbnail_path in self.app_thumbnails_dir.glob("*.jpg"):
-                if thumbnail_path.stem not in remaining_stems:
-                    self.atomic_delete(thumbnail_path)
 
         log_event(
             "tubio",

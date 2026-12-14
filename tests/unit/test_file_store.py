@@ -763,3 +763,49 @@ def test_versioned_images_reject_stale_content_and_other_account_cache_keys(clie
         new_thumbnail = updated.select_one("[data-thumbnail-src]")["data-thumbnail-src"]
         assert new_thumbnail != urls[0]
         assert client.get(new_thumbnail).status_code == 200
+
+
+def test_remove_orphans_keeps_uploaded_files_and_removes_leftovers(client, auth_mock, data_interface):
+    import os
+    import time
+    from bs4 import BeautifulSoup
+    from PIL import Image
+
+    def png(colour):
+        content = io.BytesIO()
+        Image.new("RGB", (2, 2), colour).save(content, format="PNG")
+        content.seek(0)
+        return content
+
+    with client.session_transaction() as session:
+        session["_user_id"] = auth_mock.id
+    with patch("web_app.file_store.DataInterface", return_value=data_interface):
+        upload = client.post("/file_store/upload", data={
+            "file": [(png("red"), "red.png", "image/png"), (png("blue"), "blue.png", "image/png")],
+        }, content_type="multipart/form-data")
+        assert upload.status_code == 302
+        listing = BeautifulSoup(client.get("/file_store/?mode=grid").text, "html.parser")
+        thumbnails = [item["data-thumbnail-src"] for item in listing.select("[data-thumbnail-src]")]
+        assert len(thumbnails) == 2 and all(client.get(url).status_code == 200 for url in thumbnails)
+
+        # Leftovers: a thumbnail whose file is long gone and a killed upload's spool file.
+        data_interface.atomic_write(data_interface.thumbnails_dir / "12345.jpg", data=b"stale")
+        data_interface.atomic_write(data_interface.files_dir / "tmpabc123", data=b"partial")
+        old = time.time() - 2 * ConfigManager().orphan_min_age_s
+        for path in [*data_interface.files_dir.iterdir(), *data_interface.thumbnails_dir.iterdir()]:
+            os.utime(path, (old, old))
+
+        dry = data_interface.remove_orphans(dry_run=True)
+        assert dry.details == [
+            "file_store/files/tmpabc123: would remove (7 bytes)",
+            "file_store/thumbnails/12345.jpg: would remove (5 bytes)",
+        ]
+        applied = data_interface.remove_orphans(dry_run=False)
+        assert applied.failed == 0 and len(applied.details) == 2
+        assert not (data_interface.thumbnails_dir / "12345.jpg").exists()
+        assert not (data_interface.files_dir / "tmpabc123").exists()
+
+        for name in ["red.png", "blue.png"]:
+            assert client.get(f"/file_store/download/{name}").status_code == 200
+        assert len(list(data_interface.thumbnails_dir.iterdir())) == 2
+        assert all(client.get(url).status_code == 200 for url in thumbnails)

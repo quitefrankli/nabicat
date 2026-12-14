@@ -131,6 +131,8 @@ class TestSurpriseCleanup:
         for crc in (303, 404):
             (data.app_audio_dir / f"{crc}.m4a").write_bytes(b"audio")
             (data.app_thumbnails_dir / f"{crc}.jpg").write_bytes(b"image")
+        # A download in progress saves its thumbnail before its metadata.
+        (data.app_thumbnails_dir / "505.jpg").write_bytes(b"image")
 
         data.cleanup_unused_resources(now=now)
 
@@ -140,6 +142,7 @@ class TestSurpriseCleanup:
         assert set(cleaned.audios) == {101, 202}
         assert not (data.app_audio_dir / "303.m4a").exists()
         assert not (data.app_thumbnails_dir / "303.jpg").exists()
+        assert (data.app_thumbnails_dir / "505.jpg").exists()
 
     def test_backup_is_encrypted_restorable_and_omits_temporary_playlists(self):
         data = DataInterface()
