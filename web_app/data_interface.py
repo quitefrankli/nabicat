@@ -84,6 +84,17 @@ class DataInterface:
         """The directory holding this store's models; required for encrypted stores."""
         raise NotImplementedError("Method not overriden")
 
+    def plaintext_files(self) -> Iterator[Path]:
+        """This encrypted store's files still in plaintext, for the migration job.
+
+        Hidden files and folders (such as a stray `.claude/`) are not store data.
+        """
+        root = self.store_directory()
+        for path in sorted(root.rglob("*.json")):
+            if not any(part.startswith(".") for part in path.relative_to(root).parts) \
+                    and not is_sealed(path.read_bytes()):
+                yield path
+
     def encrypt_plaintext_file(self, path: Path) -> bool:
         """Seal one plaintext JSON file of this encrypted store; False if already sealed."""
         self._assert_path(path)

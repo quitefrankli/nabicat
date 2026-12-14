@@ -77,7 +77,7 @@ def test_upload_stream_without_tell(storage, client, monkeypatch, encoding):
         'Content-Encoding': encoding,
     })
     assert response.status_code == 200
-    assert store.get_file_path('video.mp4', alice).read_bytes() == original
+    assert store.open_blob(store.get_file('video.mp4', alice)).read() == original
     assert events[-1][0] == ('api', 'api.data_pushed')
     assert events[-1][1]['bytes'] == len(original)
 
@@ -88,12 +88,15 @@ def test_upload_stream_without_tell(storage, client, monkeypatch, encoding):
     ('font.woff2', 'identity'), ('notes.txt', 'gzip'), ('drawing.svg', 'gzip'),
     ('archive.tar', 'gzip'), ('document.pdf', 'gzip'),
 ])
-def test_file_transfer_compression(storage, name, compression):
+@pytest.mark.parametrize('encrypted', [True, False])
+def test_file_transfer_compression(storage, name, compression, encrypted, monkeypatch):
+    if not encrypted:
+        monkeypatch.setattr(ConfigManager().file_store, 'encrypted_file_max_bytes', 0)
     store, (alice, _), request = storage
     original = b'\x00binary\xff content' * 20
     payload = {"data": gzip.compress(original) if compression == "gzip" else original, "encoding": compression}
     assert request('push', name=name, **payload).status_code == 200
-    assert store.get_file_path(name, alice).read_bytes() == original
+    assert store.get_file(name, alice).encrypted == encrypted
     response = request('pull', name=name)
     assert response.status_code == 200
     assert response.headers.get('Content-Encoding', 'identity') == compression
@@ -105,13 +108,13 @@ def test_file_transfer_compression(storage, name, compression):
 def test_binary_upload_rejects_json_and_allows_empty_files(storage, client):
     store, (alice, _), request = storage
     assert request('push', name='empty.mp4', data=b'').status_code == 200
-    assert store.get_file_path('empty.mp4', alice).read_bytes() == b''
+    assert store.open_blob(store.get_file('empty.mp4', alice)).read() == b''
     with client.application.app_context():
         token = issue_api_token(alice.id)
     response = client.post('/api/push', json={'name': 'empty.mp4', 'data': 'old payload'},
                            headers={'Authorization': f'Bearer {token}'})
     assert response.status_code == 400
-    assert store.get_file_path('empty.mp4', alice).read_bytes() == b''
+    assert store.open_blob(store.get_file('empty.mp4', alice)).read() == b''
 
 
 @pytest.mark.parametrize('payload', [
@@ -122,7 +125,7 @@ def test_invalid_explicit_encoding_preserves_existing_file(storage, payload):
     store, (alice, _), request = storage
     assert request('push', name='video.mp4', **encoded(b'original')).status_code == 200
     assert request('push', name='video.mp4', **payload).status_code == 400
-    assert store.get_file_path('video.mp4', alice).read_bytes() == b'original'
+    assert store.open_blob(store.get_file('video.mp4', alice)).read() == b'original'
 
 
 def test_api_and_file_store_share_files_and_preserve_user_isolation(storage):
@@ -133,13 +136,13 @@ def test_api_and_file_store_share_files_and_preserve_user_isolation(storage):
     assert gzip.decompress(response.data) == b"from UI"
 
     assert request("push", name="docs/notes.txt", **encoded(b"from API")).status_code == 200
-    assert store.get_file_path("docs/notes.txt", alice).read_bytes() == b"from API"
+    assert store.open_blob(store.get_file("docs/notes.txt", alice)).read() == b"from API"
     assert store.list_files(alice) == ["docs/notes.txt"]
     assert request("list", username="bob").json["files"] == []
     assert request("pull", username="bob", name="docs/notes.txt").status_code == 404
     assert request("delete", username="bob", name="docs/notes.txt").status_code == 404
     assert request("delete", name="docs").status_code == 404
-    assert store.get_file_path("docs/notes.txt", alice).exists()
+    assert store.get_file("docs/notes.txt", alice)
     assert request("delete", name="docs/notes.txt").status_code == 200
     assert store.list_files(alice) == []
 
@@ -166,7 +169,7 @@ def test_api_upload_obeys_shared_quota_and_preserves_rejected_overwrite(storage,
     assert request("push", name="b.txt", **encoded(b"12345")).status_code == 400
     assert request("push", name="a.txt", **encoded(b"123456789")).status_code == 400
     assert store.list_files(alice) == ["a.txt"]
-    assert store.get_file_path("a.txt", alice).read_bytes() == b"1234"
+    assert store.open_blob(store.get_file("a.txt", alice)).read() == b"1234"
     assert request("push", name="a.txt", **encoded(b"12345678")).status_code == 200
 
 

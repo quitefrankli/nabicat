@@ -413,6 +413,9 @@ class LoftConfig:
 
 @dataclass
 class FileStoreConfig:
+    # Files up to this size are encrypted at rest as one sealed unit; it must
+    # fit a key-holder frame (EncryptionConfig.max_frame_bytes) after base64.
+    encrypted_file_max_bytes: int = 16 * 1024 * 1024
     text_preview_max_bytes: int = 512 * 1024
     preview_extensions: dict[str, tuple[str, ...]] = field(default_factory=lambda: {
         'pdf': ('.pdf',),

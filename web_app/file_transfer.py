@@ -3,6 +3,7 @@
 import gzip
 import zlib
 from pathlib import Path
+from typing import BinaryIO
 
 from flask import Response, request, send_file
 
@@ -29,14 +30,17 @@ def parse_upload_request():
     return request.args.to_dict() | {"username": user.id}, stream
 
 
-def file_download_response(path: Path, name: str):
+def file_download_response(source: BinaryIO, size: int, name: str):
+    """Send an open binary stream of size bytes, which the response closes once it is sent."""
     if compression_for_name(name) == "identity":
-        return send_file(path, mimetype="application/octet-stream", as_attachment=True,
-                         download_name=Path(name).name, conditional=False)
+        response = send_file(source, mimetype="application/octet-stream", as_attachment=True,
+                             download_name=Path(name).name, conditional=False)
+        response.content_length = size
+        return response
 
     def compressed_chunks():
         compressor = zlib.compressobj(wbits=ConfigManager().api_transfer_gzip_window_bits)
-        with path.open("rb") as source:
+        with source:
             while chunk := source.read(ConfigManager().api_transfer_chunk_bytes):
                 yield compressor.compress(chunk)
             yield compressor.flush()

@@ -317,8 +317,7 @@ def api_pull():
     user = DataInterface().load_users()[username]
 
     try:
-        path = FileStoreDataInterface().get_file_path(name, user)
-        size = path.stat().st_size
+        file = FileStoreDataInterface().get_file(name, user)
     except ValueError as error:
         log_event(
             "api", "api.data_pull_rejected", level=logging.WARNING,
@@ -333,8 +332,8 @@ def api_pull():
         )
         return jsonify({"error": str(e)}), 404
 
-    log_event("api", "api.data_pulled", user=user, bytes=size)
-    return file_download_response(path, name)
+    log_event("api", "api.data_pulled", user=user, bytes=file.size)
+    return file_download_response(FileStoreDataInterface().open_blob(file), file.size, name)
 
 @api_api.route("/delete", methods=["POST"])
 @_handle_api_error
