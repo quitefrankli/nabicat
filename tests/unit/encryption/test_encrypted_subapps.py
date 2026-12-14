@@ -158,3 +158,97 @@ def test_unmigrated_data_reads_as_locked_until_unlocked(client, user, keyholder)
 
     assert client.get("/todoist/", headers=PAGE).status_code == 503
     assert _goals_file().read_text() == '{"goals": {}}'
+
+
+def _stored_anywhere(data: bytes) -> bool:
+    return any(
+        data in path.read_bytes()
+        for path in ConfigManager().save_data_path.rglob("*") if path.is_file()
+    )
+
+
+def _file_store_data():
+    from web_app.file_store.data_interface import DataInterface as FileStoreData
+
+    return FileStoreData()
+
+
+def test_small_upload_never_reaches_disk_in_plaintext(client, user, unlocked_keyholder, monkeypatch):
+    from io import BytesIO
+
+    from web_app.encryption import client as encryption_client
+
+    contents = b"private scan of a passport " * 100
+    plaintext_seen_before_sealing = []
+
+    def encrypt(label, data):
+        if data == contents:  # the whole upload has been read; check nothing hit disk yet
+            plaintext_seen_before_sealing.append(_stored_anywhere(contents))
+        return seal(label, data)
+
+    seal = encryption_client.encrypt
+    monkeypatch.setattr(encryption_client, "encrypt", encrypt)
+    client.post("/file_store/upload", data={"file": (BytesIO(contents), "passport.pdf")})
+
+    assert plaintext_seen_before_sealing == [False]
+    assert not _stored_anywhere(contents)
+    assert _file_store_data().get_file("passport.pdf", user).encrypted
+    assert client.get("/file_store/download/passport.pdf").data == contents
+
+
+def test_file_over_the_limit_is_stored_in_plaintext_and_served(client, user, unlocked_keyholder, monkeypatch):
+    from io import BytesIO
+
+    monkeypatch.setattr(ConfigManager().file_store, "encrypted_file_max_bytes", 8)
+    contents = b"a long home video"
+    client.post("/file_store/upload", data={"file": (BytesIO(contents), "video.mp4")})
+
+    file = _file_store_data().get_file("video.mp4", user)
+    assert not file.encrypted
+    assert (_file_store_data().files_dir / str(file.crc)).read_bytes() == contents
+    assert client.get("/file_store/download/video.mp4").data == contents
+    partial = client.get("/file_store/preview/video.mp4", headers={"Range": "bytes=2-5"})
+    assert (partial.status_code, partial.data) == (206, contents[2:6])
+
+
+def test_thumbnails_are_stored_sealed_and_unsealed_ones_are_regenerated(
+    client, user, unlocked_keyholder, monkeypatch,
+):
+    from io import BytesIO
+
+    from PIL import Image
+
+    from web_app.encryption.cipher import is_sealed
+
+    # Over the limit, so the thumbnail is the only encrypted copy of the image.
+    monkeypatch.setattr(ConfigManager().file_store, "encrypted_file_max_bytes", 8)
+    image = BytesIO()
+    Image.new("RGB", (400, 200), color="red").save(image, "PNG")
+    client.post("/file_store/upload", data={"file": (BytesIO(image.getvalue()), "photo.png")})
+    thumbnail = _file_store_data().get_thumbnail_path(_file_store_data().get_file("photo.png", user).crc)
+
+    for _ in range(2):  # generated, then read back from disk
+        response = client.get("/file_store/thumbnail/photo.png")
+        assert response.status_code == 200
+        assert Image.open(BytesIO(response.data)).size == (300, 150)
+        assert is_sealed(thumbnail.read_bytes())
+
+    thumbnail.write_bytes(response.data)  # as stored before thumbnails were encrypted
+    assert client.get("/file_store/thumbnail/photo.png").data[:2] == b"\xff\xd8"
+    assert is_sealed(thumbnail.read_bytes())
+
+
+def test_swapped_file_is_not_served_and_is_logged(client, user, unlocked_keyholder, caplog):
+    from io import BytesIO
+
+    client.post("/file_store/upload", data={"file": (BytesIO(b"first secret"), "a.txt")})
+    client.post("/file_store/upload", data={"file": (BytesIO(b"second secret"), "b.txt")})
+    store = _file_store_data()
+    blob = lambda name: store.files_dir / str(store.get_file(name, user).crc)  # noqa: E731
+    blob("b.txt").write_bytes(blob("a.txt").read_bytes())
+
+    response = client.get("/file_store/download/b.txt")
+
+    assert response.status_code == 500
+    assert b"secret" not in response.data
+    assert "encryption.integrity_failed" in caplog.text

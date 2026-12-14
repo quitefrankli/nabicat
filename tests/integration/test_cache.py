@@ -92,13 +92,15 @@ class TestCacheHeaders:
         """Private file downloads must not enter shared browser caches."""
         from unittest.mock import patch
 
-        # Create a test file
-        test_file = tmp_path / "12345"
-        test_file.write_text("test content")
+        import io
+        from web_app.file_store.data_interface import FileMetadata
 
         with patch('web_app.file_store.DataInterface') as mock_di_class:
             mock_di = mock_di_class.return_value
-            mock_di.get_file_path.return_value = test_file
+            mock_di.get_file.return_value = FileMetadata(
+                crc=12345, original_name="test.txt", size=12, upload_date="2026-01-01T00:00:00",
+            )
+            mock_di.open_blob.return_value = io.BytesIO(b"test content")
 
             with client.session_transaction() as sess:
                 sess['_user_id'] = auth_mock.id
@@ -118,14 +120,15 @@ class TestCacheHeaders:
         from unittest.mock import patch
         from PIL import Image
 
+        import io
+
         # Create a test thumbnail image
-        test_thumb = tmp_path / "thumb.jpg"
-        img = Image.new('RGB', (100, 100), color='red')
-        img.save(test_thumb, 'JPEG')
+        test_thumb = io.BytesIO()
+        Image.new('RGB', (100, 100), color='red').save(test_thumb, 'JPEG')
 
         with patch('web_app.file_store.DataInterface') as mock_di_class:
             mock_di = mock_di_class.return_value
-            mock_di.get_thumbnail_for_file.return_value = test_thumb
+            mock_di.get_thumbnail_for_file.return_value = (12345, test_thumb.getvalue())
 
             with client.session_transaction() as sess:
                 sess['_user_id'] = auth_mock.id

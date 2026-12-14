@@ -1,7 +1,9 @@
-import logging
 import hashlib
+import io
+import logging
 import mimetypes
 import queue
+import shutil
 import stat
 import threading
 import zipfile
@@ -16,7 +18,7 @@ from web_app.blueprint_registration import register_app_name, require_login_blue
 from web_app.auth import limiter
 from web_app.config import ConfigManager
 from web_app.encryption.routes import require_unlocked_blueprint
-from web_app.file_store.data_interface import DataInterface, format_file_size
+from web_app.file_store.data_interface import DataInterface, FileMetadata, format_file_size
 from web_app.logging_utils import log_event
 
 
@@ -211,16 +213,29 @@ def upload_file():
     return redirect(url_for('.index'))
 
 
+def _send_blob(data_interface: DataInterface, file: FileMetadata, filename: str, **kwargs) -> Response:
+    """Send a file's contents, honouring byte ranges whether or not it is stored sealed.
+
+    send_file only knows the size of in-memory streams, so take it from metadata.
+    """
+    response = send_file(
+        data_interface.open_blob(file), download_name=PurePosixPath(filename).name, conditional=False, **kwargs,
+    )
+    response.content_length = file.size
+    return response.make_conditional(request, accept_ranges=True, complete_length=file.size)
+
+
 @file_store_api.route('/download/<path:filename>')
 def download_file(filename: str):
     user = cur_user()
-    file_path = DataInterface().get_file_path(filename, user)
-    _check_image_cache_request(file_path.name, user)
+    data_interface = DataInterface()
+    file = data_interface.get_file(filename, user)
+    _check_image_cache_request(str(file.crc), user)
     log_event(
         "file_store", "file_store.download",
-        user=user, bytes=file_path.stat().st_size,
+        user=user, bytes=file.size,
     )
-    response = send_file(file_path, as_attachment=True, download_name=PurePosixPath(filename).name)
+    response = _send_blob(data_interface, file, filename, as_attachment=True)
 
     response.cache_control.private = True
     response.cache_control.no_store = True
@@ -231,8 +246,9 @@ def download_file(filename: str):
 @file_store_api.route('/preview/<path:filename>')
 def preview_file(filename: str):
     user = cur_user()
+    data_interface = DataInterface()
     try:
-        file_path = DataInterface().get_file_path(filename, user)
+        file = data_interface.get_file(filename, user)
     except (FileNotFoundError, ValueError) as error:
         log_event(
             'file_store', 'file_store.preview_rejected', user=user,
@@ -242,12 +258,10 @@ def preview_file(filename: str):
     kind = _preview_kind(filename)
     if kind is None:
         abort(415)
-    if not file_path.is_file():
-        abort(404)
 
     if kind == 'text':
         limit = ConfigManager().file_store.text_preview_max_bytes
-        with file_path.open('rb') as source:
+        with data_interface.open_blob(file) as source:
             content = source.read(limit + 1)
         truncated = len(content) > limit
         response = Response(content[:limit].decode('utf-8-sig', errors='replace'), mimetype='text/plain')
@@ -256,10 +270,7 @@ def preview_file(filename: str):
         response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
     else:
         mimetype = 'application/pdf' if kind == 'pdf' else mimetypes.guess_type(filename)[0]
-        response = send_file(
-            file_path, mimetype=mimetype, as_attachment=False,
-            download_name=PurePosixPath(filename).name, conditional=True,
-        )
+        response = _send_blob(data_interface, file, filename, mimetype=mimetype, as_attachment=False)
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.cache_control.private = True
     response.cache_control.no_store = True
@@ -269,10 +280,11 @@ def preview_file(filename: str):
 @file_store_api.route('/download-folder/<path:folder_path>')
 def download_folder(folder_path: str):
     user = cur_user()
-    files = DataInterface().get_folder_files(folder_path, user)
+    data_interface = DataInterface()
+    files = data_interface.get_folder_files(folder_path, user)
     log_event(
         "file_store", "file_store.download_folder",
-        user=user, bytes=sum(file_path.stat().st_size for _, file_path in files),
+        user=user, bytes=sum(file.size for _, file in files),
         files=len(files),
     )
     output: queue.Queue[bytes | None] = queue.Queue(
@@ -283,8 +295,10 @@ def download_folder(folder_path: str):
         def write_zip() -> None:
             try:
                 with zipfile.ZipFile(_ZipQueue(output), 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-                    for archive_path, file_path in files:
-                        archive.write(file_path, archive_path)
+                    for archive_path, file in files:
+                        with data_interface.open_blob(file) as source, \
+                                archive.open(archive_path, 'w', force_zip64=True) as target:
+                            shutil.copyfileobj(source, target)
             finally:
                 output.put(None)
 
@@ -304,16 +318,16 @@ def download_folder(folder_path: str):
 @limiter.limit("30/second", key_func=lambda: flask_login.current_user.id)
 def thumbnail(filename: str):
     """Serve a thumbnail for an image file."""
-    data_interface = DataInterface()
-    thumbnail_path = data_interface.get_thumbnail_for_file(filename, cur_user())
+    thumbnail = DataInterface().get_thumbnail_for_file(filename, cur_user())
 
-    if not thumbnail_path or not thumbnail_path.exists():
+    if thumbnail is None:
         flash('Thumbnail not available', 'error')
         return redirect(url_for('.index'))
 
-    _check_image_cache_request(thumbnail_path.stem, cur_user())
-    
-    response = send_file(thumbnail_path, mimetype='image/jpeg')
+    crc, image = thumbnail
+    _check_image_cache_request(str(crc), cur_user())
+
+    response = send_file(io.BytesIO(image), mimetype='image/jpeg')
 
     response.cache_control.private = True
     response.cache_control.no_store = True

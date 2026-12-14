@@ -127,3 +127,7 @@ design.
   - **Agents.** Tasks run through interchangeable LLM providers (currently the Codex
     CLI, sandboxed). Questions and answers follow structured contracts, and tasks
     survive restarts.
+
+## File Store blob names
+
+- [ ] Name File Store blobs by a random ID instead of their CRC: a blob's name and size can confirm that a known file is stored, even when its contents are encrypted.

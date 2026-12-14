@@ -159,14 +159,14 @@ class TestDataInterface:
         data_interface.rename_file('reports/budget.csv', 'Final budget.csv', test_user)
 
         assert data_interface.list_files(test_user) == ['reports/Final budget.csv']
-        assert data_interface.get_file_path('reports/Final budget.csv', test_user).read_bytes() == b'budget'
+        assert data_interface.open_blob(data_interface.get_file('reports/Final budget.csv', test_user)).read() == b'budget'
         assert data_interface.list_files(test_user2) == ['reports/budget.csv']
         with pytest.raises(FileNotFoundError):
             data_interface.rename_file('reports/Final budget.csv', 'stolen.csv', test_user2)
         data_interface.rename_file('reports/Final budget.csv', 'Final budget.csv', test_user)
         assert data_interface.list_files(test_user) == ['reports/Final budget.csv']
         with pytest.raises(FileNotFoundError):
-            data_interface.get_file_path('reports/budget.csv', test_user)
+            data_interface.get_file('reports/budget.csv', test_user)
 
     @pytest.mark.parametrize('name', ['', ' ', '.', '..', '../escape.csv', 'sub/file.csv', 'sub\\file.csv', 'bad\x00.csv', 'taken.csv', 'folder'])
     def test_rename_rejects_invalid_names_and_collisions(self, data_interface, test_user, name):
@@ -177,8 +177,8 @@ class TestDataInterface:
         with pytest.raises(ValueError):
             data_interface.rename_file('budget.csv', name, test_user)
 
-        assert data_interface.get_file_path('budget.csv', test_user).read_bytes() == b'original'
-        assert data_interface.get_file_path('taken.csv', test_user).read_bytes() == b'existing'
+        assert data_interface.open_blob(data_interface.get_file('budget.csv', test_user)).read() == b'original'
+        assert data_interface.open_blob(data_interface.get_file('taken.csv', test_user)).read() == b'existing'
 
     def test_nested_folder_file_can_be_moved_and_deleted(self, data_interface, test_user):
         data_interface.create_folder('reports/2026', test_user)
@@ -192,7 +192,7 @@ class TestDataInterface:
         assert [item['name'] for item in directory['files']] == ['budget.csv']
 
         data_interface.move_path('reports/2026/budget.csv', 'reports/budget.csv', test_user)
-        assert data_interface.get_file_path('reports/budget.csv', test_user).exists()
+        assert data_interface.get_file('reports/budget.csv', test_user)
 
         data_interface.delete_path('reports', test_user)
         assert data_interface.list_directory('', test_user) == {'folders': [], 'files': []}
@@ -245,7 +245,7 @@ class TestDataInterface:
 
         assert data_interface.list_directory('', test_user)['folders'] == [{'name': 'archive', 'path': 'archive'}]
         assert [item['name'] for item in data_interface.list_directory('archive', test_user)['files']] == ['notes.txt']
-        assert data_interface.get_file_path('archive/reports/2026/budget.csv', test_user).exists()
+        assert data_interface.get_file('archive/reports/2026/budget.csv', test_user)
 
         data_interface.save_file(
             FileStorage(io.BytesIO(b'existing'), 'notes.txt', content_type='text/plain'),
@@ -254,7 +254,7 @@ class TestDataInterface:
         )
         with pytest.raises(ValueError, match='Destination already exists'):
             data_interface.move_paths(['archive/notes.txt'], 'target', test_user)
-        assert data_interface.get_file_path('archive/notes.txt', test_user).exists()
+        assert data_interface.get_file('archive/notes.txt', test_user)
 
         data_interface.delete_paths(['archive/reports', 'archive/reports/2026/budget.csv'], test_user)
 
@@ -290,7 +290,7 @@ class TestDataInterface:
         crc = data_interface.save_file(file_storage, test_user)
 
         assert crc == binascii.crc32(file_data)
-        assert (data_interface.files_dir / str(crc)).read_bytes() == file_data
+        assert data_interface.open_blob(data_interface.get_file('large.bin', test_user)).read() == file_data
         assert stream.read_sizes == [ConfigManager().file_store.upload_stream_chunk_bytes] * 4
 
     def test_get_metadata_empty(self, data_interface):
@@ -333,9 +333,7 @@ class TestDataInterface:
         assert crc == binascii.crc32(file_data)
 
         # Verify file was saved
-        file_path = data_interface.files_dir / str(crc)
-        assert file_path.exists()
-        assert file_path.read_bytes() == file_data
+        assert data_interface.open_blob(data_interface.get_file('test.txt', test_user)).read() == file_data
 
         # Verify metadata
         metadata = data_interface.get_metadata()
@@ -370,7 +368,7 @@ class TestDataInterface:
         stored_blobs = [file for file in data_interface.files_dir.iterdir() if file.is_file()]
         assert len(stored_blobs) == 1
         assert stored_blobs[0].name == str(crc1)
-        assert stored_blobs[0].read_bytes() == file_data
+        assert data_interface.open_blob(metadata.files[crc1]).read() == file_data
 
     def test_save_file_different_users_same_content(self, data_interface, test_user, test_user2):
         """Test that different users can share the same file content"""
@@ -392,22 +390,18 @@ class TestDataInterface:
         file_path = data_interface.files_dir / str(crc1)
         assert file_path.exists()
 
-    def test_get_file_path(self, data_interface, test_user):
-        """Test getting file path by original filename"""
-        file_data = b'test content'
-        file_storage = FileStorage(io.BytesIO(file_data), 'myfile.txt', content_type='text/plain')
+    def test_get_file(self, data_interface, test_user):
+        """Test looking up a file by its path"""
+        file_storage = FileStorage(io.BytesIO(b'test content'), 'myfile.txt', content_type='text/plain')
 
         crc = data_interface.save_file(file_storage, test_user)
 
-        path = data_interface.get_file_path('myfile.txt', test_user)
+        assert data_interface.get_file('myfile.txt', test_user).crc == crc
 
-        assert path == data_interface.files_dir / str(crc)
-        assert path.exists()
-
-    def test_get_file_path_not_found(self, data_interface, test_user):
+    def test_get_file_not_found(self, data_interface, test_user):
         """Test getting non-existent file"""
         with pytest.raises(FileNotFoundError):
-            data_interface.get_file_path('nonexistent.txt', test_user)
+            data_interface.get_file('nonexistent.txt', test_user)
 
     def test_delete_file_single_user(self, data_interface, test_user):
         """Test deleting a file when only one user has it"""
@@ -629,39 +623,19 @@ class TestFileStoreRoutes:
         assert response.status_code == 302
         assert '"event": "file_store.upload_rejected"' in caplog.text
 
-    @patch('web_app.file_store.DataInterface')
-    def test_download_file(self, mock_di_class, client, auth_mock, tmp_path, caplog):
-        """Test downloading a file"""
-        mock_di = mock_di_class.return_value
-
-        # Create a real temporary file
-        test_file = tmp_path / '123'  # CRC-based filename
-        test_file.write_text('download test content')
-        mock_di.get_file_path.return_value = test_file
-
+    def test_download_file(self, client, auth_mock, data_interface, test_user, caplog):
+        data_interface.save_file(FileStorage(io.BytesIO(b'download test content'), 'report.csv'), test_user)
         with client.session_transaction() as sess:
             sess['_user_id'] = auth_mock.id
 
         caplog.set_level(logging.INFO)
-        response = client.get('/file_store/download/test.txt')
-
-        assert response.status_code == 200
-        assert '"event": "file_store.download"' in caplog.text
-        assert 'test.txt' not in caplog.text
-
-    @patch('web_app.file_store.DataInterface')
-    def test_download_file_uses_display_filename(self, mock_di_class, client, auth_mock, tmp_path):
-        stored_file = tmp_path / '123'
-        stored_file.write_text('download test content')
-        mock_di_class.return_value.get_file_path.return_value = stored_file
-
-        with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
-
         response = client.get('/file_store/download/report.csv')
 
         assert response.status_code == 200
+        assert response.data == b'download test content'
         assert 'filename=report.csv' in response.headers['Content-Disposition']
+        assert '"event": "file_store.download"' in caplog.text
+        assert 'report.csv' not in caplog.text
 
     @patch('web_app.file_store.DataInterface')
     def test_bulk_routes_submit_all_selected_paths(self, mock_di_class, client, auth_mock):
@@ -688,13 +662,11 @@ class TestFileStoreRoutes:
         assert moved == [(['reports', 'notes.txt'], 'archive', auth_mock.id)]
         assert deleted == [(['reports', 'notes.txt'], auth_mock.id)]
 
-    @patch('web_app.file_store.DataInterface')
-    def test_download_folder_returns_nested_zip(self, mock_di_class, client, auth_mock, tmp_path, caplog):
-        stored_file = tmp_path / '123'
-        stored_file.write_bytes(b'budget')
-        mock_di_class.return_value.get_folder_files.return_value = [
-            ('reports/2026/budget.csv', stored_file),
-        ]
+    def test_download_folder_returns_nested_zip(self, client, auth_mock, data_interface, test_user, caplog, monkeypatch):
+        # One file under the encryption limit and one over it.
+        monkeypatch.setattr(ConfigManager().file_store, 'encrypted_file_max_bytes', 8)
+        data_interface.save_file(FileStorage(io.BytesIO(b'budget'), 'budget.csv'), test_user, 'reports/2026/budget.csv')
+        data_interface.save_file(FileStorage(io.BytesIO(b'large notes'), 'notes.txt'), test_user, 'reports/notes.txt')
         with client.session_transaction() as sess:
             sess['_user_id'] = auth_mock.id
 
@@ -706,6 +678,7 @@ class TestFileStoreRoutes:
         assert 'reports' not in caplog.text
         with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
             assert archive.read('reports/2026/budget.csv') == b'budget'
+            assert archive.read('reports/notes.txt') == b'large notes'
 
     @patch('web_app.file_store.DataInterface')
     def test_delete_all_files(self, mock_di_class, client, auth_mock, caplog):

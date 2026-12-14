@@ -20,3 +20,10 @@ def test_log_file_path_tracks_active_data_root(tmp_path):
         cfg.debug_mode = previous_debug_mode
         cfg.production_data_root = previous_production_root
         cfg.debug_data_root = previous_debug_root
+
+
+def test_encrypted_file_store_files_fit_one_keyholder_frame():
+    """Sealed whole, a file travels base64-encoded inside one JSON frame."""
+    config = ConfigManager()
+    base64_bytes = config.file_store.encrypted_file_max_bytes * 4 // 3
+    assert base64_bytes + 1024 * 1024 < config.encryption.max_frame_bytes
