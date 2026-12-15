@@ -96,8 +96,8 @@
       {% for file in directory.files %}
       {% if file.mime_type.startswith('image/') %}
       <article class="file-grid-item" data-thumbnail-state="loading">
-        <button type="button" data-bs-toggle="modal" data-bs-target="#imageModal" data-image-url="{{ url_for('.download_file', filename=file.path, v=file.crc|string + '.' + thumbnail_config.image_cache_version|string, cache_user=image_cache_scope) }}" data-image-name="{{ file.name }}" aria-label="Preview {{ file.name }}">
-          <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" data-thumbnail-src="{{ url_for('.thumbnail', filename=file.path, v=file.crc|string + '.' + thumbnail_config.image_cache_version|string, cache_user=image_cache_scope) }}" alt="{{ file.name }}" loading="lazy">
+        <button type="button" data-bs-toggle="modal" data-bs-target="#imageModal" data-image-url="{{ url_for('.download_file', filename=file.path, v=file.blob_id|string + '.' + thumbnail_config.image_cache_version|string, cache_user=image_cache_scope) }}" data-image-name="{{ file.name }}" aria-label="Preview {{ file.name }}">
+          <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" data-thumbnail-src="{{ url_for('.thumbnail', filename=file.path, v=file.blob_id|string + '.' + thumbnail_config.image_cache_version|string, cache_user=image_cache_scope) }}" alt="{{ file.name }}" loading="lazy">
         </button>
         <div class="thumbnail-status" role="status">
           <i class="bi bi-image" aria-hidden="true"></i>

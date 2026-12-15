@@ -435,6 +435,8 @@ class FileStoreConfig:
     non_admin_quota_bytes: int = 30 * 1024 * 1024
     admin_quota_bytes: int = 10 * 1024 * 1024 * 1024
     upload_stream_chunk_bytes: int = 1024 * 1024
+    # Size of the random ID each stored blob gets; fits a signed 64-bit integer.
+    blob_id_bits: int = 63
     folder_upload_max_entries: int = 10_000
     archive_stream_queue_chunks: int = 8
     thumbnail_load_stagger_ms: int = 200

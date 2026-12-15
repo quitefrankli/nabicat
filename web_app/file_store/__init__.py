@@ -230,7 +230,7 @@ def download_file(filename: str):
     user = cur_user()
     data_interface = DataInterface()
     file = data_interface.get_file(filename, user)
-    _check_image_cache_request(str(file.crc), user)
+    _check_image_cache_request(str(file.blob_id), user)
     log_event(
         "file_store", "file_store.download",
         user=user, bytes=file.size,
@@ -324,8 +324,8 @@ def thumbnail(filename: str):
         flash('Thumbnail not available', 'error')
         return redirect(url_for('.index'))
 
-    crc, image = thumbnail
-    _check_image_cache_request(str(crc), cur_user())
+    blob_id, image = thumbnail
+    _check_image_cache_request(str(blob_id), cur_user())
 
     response = send_file(io.BytesIO(image), mimetype='image/jpeg')
 
@@ -335,13 +335,13 @@ def thumbnail(filename: str):
     return response
 
 
-def _check_image_cache_request(crc: str, user) -> None:
+def _check_image_cache_request(blob_id: str, user) -> None:
     """Never store replacement bytes under an obsolete listing's cache key."""
     version = request.args.get('v')
     scope = request.args.get('cache_user')
     if scope is not None and scope != hashlib.sha256(user.id.encode()).hexdigest():
         abort(403)
-    if version is not None and version != f'{crc}.{ConfigManager().file_store.image_cache_version}':
+    if version is not None and version != f'{blob_id}.{ConfigManager().file_store.image_cache_version}':
         abort(409)
 
 

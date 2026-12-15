@@ -47,11 +47,11 @@ def legacy_data(unlocked_keyholder, monkeypatch):
     store.files_dir.mkdir(parents=True)
     store.thumbnails_dir.mkdir(parents=True)
     metadata = Metadata(users={USER.id: UserMetadata(user_id=USER.id)})
-    for crc, (name, contents) in enumerate((("small.txt", SMALL), ("magic.txt", MAGIC_LOOKALIKE), ("large.bin", LARGE))):
-        (store.files_dir / str(crc)).write_bytes(contents)
-        store.get_thumbnail_path(crc).write_bytes(_jpeg())
-        metadata.files[crc] = FileMetadata(crc=crc, original_name=name, size=len(contents), upload_date="2026-01-01")
-        metadata.users[USER.id].files.append(UserFileEntry(crc=crc, original_name=name, path=name))
+    for blob_id, (name, contents) in enumerate((("small.txt", SMALL), ("magic.txt", MAGIC_LOOKALIKE), ("large.bin", LARGE))):
+        (store.files_dir / str(blob_id)).write_bytes(contents)
+        store.get_thumbnail_path(blob_id).write_bytes(_jpeg())
+        metadata.files[blob_id] = FileMetadata(blob_id=blob_id, original_name=name, size=len(contents), upload_date="2026-01-01")
+        metadata.users[USER.id].files.append(UserFileEntry(blob_id=blob_id, original_name=name, path=name))
     store._save_metadata(metadata)
     return {"goals": goals, "metrics": metrics, "hidden": hidden, "store": store}
 
@@ -71,8 +71,8 @@ EXPECTED = [
 ]
 
 
-def _stored(store, crc) -> bytes:
-    return (store.files_dir / str(crc)).read_bytes()
+def _stored(store, blob_id) -> bytes:
+    return (store.files_dir / str(blob_id)).read_bytes()
 
 
 def test_dry_run_lists_plaintext_files_without_changing_them(legacy_data):
@@ -80,7 +80,7 @@ def test_dry_run_lists_plaintext_files_without_changing_them(legacy_data):
 
     assert sorted(report.details) == sorted(f"would encrypt {label}" for label in EXPECTED)
     store = legacy_data["store"]
-    assert [_stored(store, crc) for crc in range(3)] == [SMALL, MAGIC_LOOKALIKE, LARGE]
+    assert [_stored(store, blob_id) for blob_id in range(3)] == [SMALL, MAGIC_LOOKALIKE, LARGE]
     assert legacy_data["goals"].read_text() == '{"goals": {}}'
 
 
@@ -107,10 +107,10 @@ def test_apply_encrypts_store_data_once_and_everything_still_reads(legacy_data):
     for name, contents in (("small.txt", SMALL), ("magic.txt", MAGIC_LOOKALIKE), ("large.bin", LARGE)):
         file = store.get_file(name, USER)
         assert file.encrypted == (contents != LARGE)
-        assert (contents in _stored(store, file.crc)) == (contents == LARGE)
+        assert (contents in _stored(store, file.blob_id)) == (contents == LARGE)
         assert store.open_blob(file).read() == contents
-        assert is_sealed(store.get_thumbnail_path(file.crc).read_bytes())
-        assert store.get_thumbnail_for_file(name, USER) == (file.crc, _jpeg())
+        assert is_sealed(store.get_thumbnail_path(file.blob_id).read_bytes())
+        assert store.get_thumbnail_for_file(name, USER) == (file.blob_id, _jpeg())
 
 
 def test_blob_sealed_by_an_interrupted_run_is_flagged_not_sealed_twice(legacy_data):

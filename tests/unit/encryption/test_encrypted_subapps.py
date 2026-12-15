@@ -205,7 +205,7 @@ def test_file_over_the_limit_is_stored_in_plaintext_and_served(client, user, unl
 
     file = _file_store_data().get_file("video.mp4", user)
     assert not file.encrypted
-    assert (_file_store_data().files_dir / str(file.crc)).read_bytes() == contents
+    assert (_file_store_data().files_dir / str(file.blob_id)).read_bytes() == contents
     assert client.get("/file_store/download/video.mp4").data == contents
     partial = client.get("/file_store/preview/video.mp4", headers={"Range": "bytes=2-5"})
     assert (partial.status_code, partial.data) == (206, contents[2:6])
@@ -225,7 +225,7 @@ def test_thumbnails_are_stored_sealed_and_unsealed_ones_are_regenerated(
     image = BytesIO()
     Image.new("RGB", (400, 200), color="red").save(image, "PNG")
     client.post("/file_store/upload", data={"file": (BytesIO(image.getvalue()), "photo.png")})
-    thumbnail = _file_store_data().get_thumbnail_path(_file_store_data().get_file("photo.png", user).crc)
+    thumbnail = _file_store_data().get_thumbnail_path(_file_store_data().get_file("photo.png", user).blob_id)
 
     for _ in range(2):  # generated, then read back from disk
         response = client.get("/file_store/thumbnail/photo.png")
@@ -244,7 +244,7 @@ def test_swapped_file_is_not_served_and_is_logged(client, user, unlocked_keyhold
     client.post("/file_store/upload", data={"file": (BytesIO(b"first secret"), "a.txt")})
     client.post("/file_store/upload", data={"file": (BytesIO(b"second secret"), "b.txt")})
     store = _file_store_data()
-    blob = lambda name: store.files_dir / str(store.get_file(name, user).crc)  # noqa: E731
+    blob = lambda name: store.files_dir / str(store.get_file(name, user).blob_id)  # noqa: E731
     blob("b.txt").write_bytes(blob("a.txt").read_bytes())
 
     response = client.get("/file_store/download/b.txt")

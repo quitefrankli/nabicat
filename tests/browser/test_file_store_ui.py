@@ -25,7 +25,7 @@ def file_store_page(page):
     name = "holiday-photographs-with-a-very-long-unbroken-filename" * 3 + ".jpg"
     file = dict(name=name, path=name, mime_type="image/jpeg", size_formatted="1 MB", kind="file")
     def open_page(mode, count=1, scope="user-a", version=1):
-        files = [dict(file, name=f"{index}-{name}", path=f"{index}-{name}", crc=version) for index in range(count)]
+        files = [dict(file, name=f"{index}-{name}", path=f"{index}-{name}", blob_id=version) for index in range(count)]
         html = env.get_template("file_store_index.html").render(
             mode=mode, current_path="", storage_info=None,
             thumbnail_config=config, image_cache_name="nabicat-cache-v2", image_cache_scope=scope,

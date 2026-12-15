@@ -77,21 +77,21 @@ class TestAccountDeletionIntegration:
         file_store_dir = server_data_root / "file_store"
         file_store_files_dir = file_store_dir / "files"
         file_store_thumb_dir = file_store_dir / "thumbnails"
-        file_store_crc = 70000123
+        file_store_blob_id = 70000123
 
         file_store_files_dir.mkdir(parents=True, exist_ok=True)
         file_store_thumb_dir.mkdir(parents=True, exist_ok=True)
-        (file_store_files_dir / str(file_store_crc)).write_bytes(b"blob")
-        (file_store_thumb_dir / f"{file_store_crc}.jpg").write_bytes(b"thumb")
+        (file_store_files_dir / str(file_store_blob_id)).write_bytes(b"blob")
+        (file_store_thumb_dir / f"{file_store_blob_id}.jpg").write_bytes(b"thumb")
 
         file_store = FileStoreData()
         with file_store.edit_metadata() as metadata:
-            metadata.files[file_store_crc] = FileMetadata(
-                crc=file_store_crc, original_name="integration_file.txt", size=4,
+            metadata.files[file_store_blob_id] = FileMetadata(
+                blob_id=file_store_blob_id, original_name="integration_file.txt", size=4,
                 upload_date="2026-01-01T00:00:00", mime_type="text/plain",
             )
             metadata.users[username] = FileStoreUser(user_id=username, files=[
-                UserFileEntry(crc=file_store_crc, original_name="integration_file.txt"),
+                UserFileEntry(blob_id=file_store_blob_id, original_name="integration_file.txt"),
             ])
 
         delete_response = session.post(
@@ -118,9 +118,9 @@ class TestAccountDeletionIntegration:
         # FileStore cleanup checks
         file_store_metadata_after = file_store.get_metadata()
         assert username not in file_store_metadata_after.users
-        assert file_store_crc not in file_store_metadata_after.files
-        assert not (file_store_files_dir / str(file_store_crc)).exists()
-        assert not (file_store_thumb_dir / f"{file_store_crc}.jpg").exists()
+        assert file_store_blob_id not in file_store_metadata_after.files
+        assert not (file_store_files_dir / str(file_store_blob_id)).exists()
+        assert not (file_store_thumb_dir / f"{file_store_blob_id}.jpg").exists()
 
     def test_delete_last_admin_account_is_blocked(self, server_url, server_data_root):
         username = "admin"

@@ -33,11 +33,11 @@ def test_remove_orphans_dry_runs_applies_and_skips_locked_stores(client, keyhold
 
     keyholder.unlock()
     file_store, tubio = FileStoreDataInterface(), TubioDataInterface()
-    crc = file_store.save_file(FileStorage(io.BytesIO(b"notes"), "notes.txt"), User("admin", folder="admin"))
+    blob_id = file_store.save_file(FileStorage(io.BytesIO(b"notes"), "notes.txt"), User("admin", folder="admin"))
     with tubio.edit_metadata() as metadata:
         metadata.audios[101] = AudioMetadata(crc=101, title="Kept")
     orphans = [file_store.thumbnails_dir / "404.jpg", tubio.app_audio_dir / "909.m4a"]
-    kept = [file_store.files_dir / str(crc), tubio.app_audio_dir / "101.m4a"]
+    kept = [file_store.files_dir / str(blob_id), tubio.app_audio_dir / "101.m4a"]
     for path in [*orphans, kept[1]]:
         file_store.atomic_write(path, data=b"leftover")
     for path in [*orphans, *kept]:

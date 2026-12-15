@@ -98,7 +98,7 @@ class TestCacheHeaders:
         with patch('web_app.file_store.DataInterface') as mock_di_class:
             mock_di = mock_di_class.return_value
             mock_di.get_file.return_value = FileMetadata(
-                crc=12345, original_name="test.txt", size=12, upload_date="2026-01-01T00:00:00",
+                blob_id=12345, original_name="test.txt", size=12, upload_date="2026-01-01T00:00:00",
             )
             mock_di.open_blob.return_value = io.BytesIO(b"test content")
 

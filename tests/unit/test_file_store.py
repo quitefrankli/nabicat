@@ -287,9 +287,8 @@ class TestDataInterface:
         stream = ChunkOnlyStream(file_data)
         file_storage = Mock(filename='large.bin', content_type='application/octet-stream', stream=stream)
 
-        crc = data_interface.save_file(file_storage, test_user)
+        data_interface.save_file(file_storage, test_user)
 
-        assert crc == binascii.crc32(file_data)
         assert data_interface.open_blob(data_interface.get_file('large.bin', test_user)).read() == file_data
         assert stream.read_sizes == [ConfigManager().file_store.upload_stream_chunk_bytes] * 4
 
@@ -306,10 +305,10 @@ class TestDataInterface:
         metadata = Metadata()
         metadata.users['user1'] = UserMetadata(
             user_id='user1',
-            files=[UserFileEntry(crc=123, original_name='test.txt')]
+            files=[UserFileEntry(blob_id=123, original_name='test.txt')]
         )
         metadata.files[123] = FileMetadata(
-            crc=123,
+            blob_id=123,
             original_name='test.txt',
             size=100,
             upload_date=datetime.now().isoformat()
@@ -328,9 +327,7 @@ class TestDataInterface:
         file_data = b'test content'
         file_storage = FileStorage(io.BytesIO(file_data), 'test.txt', content_type='text/plain')
 
-        crc = data_interface.save_file(file_storage, test_user)
-
-        assert crc == binascii.crc32(file_data)
+        blob_id = data_interface.save_file(file_storage, test_user)
 
         # Verify file was saved
         assert data_interface.open_blob(data_interface.get_file('test.txt', test_user)).read() == file_data
@@ -339,64 +336,47 @@ class TestDataInterface:
         metadata = data_interface.get_metadata()
         assert test_user.id in metadata.users
         assert len(metadata.users[test_user.id].files) == 1
-        assert metadata.users[test_user.id].files[0].crc == crc
+        assert metadata.users[test_user.id].files[0].blob_id == blob_id
         assert metadata.users[test_user.id].files[0].original_name == 'test.txt'
-        assert crc in metadata.files
-        assert metadata.files[crc].original_name == 'test.txt'
+        assert blob_id in metadata.files
+        assert metadata.files[blob_id].original_name == 'test.txt'
 
-    def test_save_file_duplicate_dedup(self, data_interface, test_user):
-        """Test that duplicate content upload is ignored for the same user"""
-        file_data = b'exact same bytes for dedup check'
-        file_storage1 = FileStorage(io.BytesIO(file_data), 'first_name.txt', content_type='text/plain')
-        file_storage2 = FileStorage(io.BytesIO(file_data), 'second_name.txt', content_type='text/plain')
+    def test_uploads_never_share_blobs(self, data_interface, test_user, test_user2):
+        """Equal checksums or contents must never make one upload read another's bytes."""
+        # "plumless" and "buckeroo" are a well-known CRC32 collision.
+        assert binascii.crc32(b'plumless') == binascii.crc32(b'buckeroo')
+        data_interface.save_file(FileStorage(io.BytesIO(b'plumless'), 'planted.txt'), test_user2)
+        data_interface.save_file(FileStorage(io.BytesIO(b'buckeroo'), 'mine.txt'), test_user)
+        data_interface.save_file(FileStorage(io.BytesIO(b'buckeroo'), 'copy.txt'), test_user)
+        data_interface.save_file(FileStorage(io.BytesIO(b'buckeroo'), 'theirs.txt'), test_user2)
 
-        crc1 = data_interface.save_file(file_storage1, test_user)
-        crc2 = data_interface.save_file(file_storage2, test_user)
-
-        # CRCs should be the same
-        assert crc1 == crc2
-
-        # Duplicate upload should not create another user entry
+        read = lambda name, user: data_interface.open_blob(data_interface.get_file(name, user)).read()  # noqa: E731
+        assert read('mine.txt', test_user) == b'buckeroo'
+        assert read('copy.txt', test_user) == b'buckeroo'
+        assert read('planted.txt', test_user2) == b'plumless'
         metadata = data_interface.get_metadata()
-        assert len(metadata.users[test_user.id].files) == 1
-        assert metadata.users[test_user.id].files[0].original_name == 'first_name.txt'
-        assert metadata.users[test_user.id].files[0].crc == crc1
+        assert len(metadata.files) == 4
+        assert len([path for path in data_interface.files_dir.iterdir() if path.is_file()]) == 4
 
-        # But only one file metadata entry (from first upload)
-        assert metadata.files[crc1].original_name == 'first_name.txt'
+        data_interface.delete_file('theirs.txt', test_user2)
+        assert read('mine.txt', test_user) == b'buckeroo'
 
-        stored_blobs = [file for file in data_interface.files_dir.iterdir() if file.is_file()]
-        assert len(stored_blobs) == 1
-        assert stored_blobs[0].name == str(crc1)
-        assert data_interface.open_blob(metadata.files[crc1]).read() == file_data
+    def test_reupload_to_same_path_replaces_old_blob(self, data_interface, test_user):
+        first = data_interface.save_file(FileStorage(io.BytesIO(b'v1'), 'notes.txt'), test_user)
+        second = data_interface.save_file(FileStorage(io.BytesIO(b'v2'), 'notes.txt'), test_user)
 
-    def test_save_file_different_users_same_content(self, data_interface, test_user, test_user2):
-        """Test that different users can share the same file content"""
-        file_data = b'shared content'
-
-        file_storage1 = FileStorage(io.BytesIO(file_data), 'user1.txt', content_type='text/plain')
-        file_storage2 = FileStorage(io.BytesIO(file_data), 'user2.txt', content_type='text/plain')
-
-        crc1 = data_interface.save_file(file_storage1, test_user)
-        crc2 = data_interface.save_file(file_storage2, test_user2)
-
-        assert crc1 == crc2
-
-        metadata = data_interface.get_metadata()
-        assert any(f.crc == crc1 for f in metadata.users[test_user.id].files)
-        assert any(f.crc == crc1 for f in metadata.users[test_user2.id].files)
-
-        # Only one physical file
-        file_path = data_interface.files_dir / str(crc1)
-        assert file_path.exists()
+        assert first != second
+        assert set(data_interface.get_metadata().files) == {second}
+        assert not (data_interface.files_dir / str(first)).exists()
+        assert data_interface.open_blob(data_interface.get_file('notes.txt', test_user)).read() == b'v2'
 
     def test_get_file(self, data_interface, test_user):
         """Test looking up a file by its path"""
         file_storage = FileStorage(io.BytesIO(b'test content'), 'myfile.txt', content_type='text/plain')
 
-        crc = data_interface.save_file(file_storage, test_user)
+        blob_id = data_interface.save_file(file_storage, test_user)
 
-        assert data_interface.get_file('myfile.txt', test_user).crc == crc
+        assert data_interface.get_file('myfile.txt', test_user).blob_id == blob_id
 
     def test_get_file_not_found(self, data_interface, test_user):
         """Test getting non-existent file"""
@@ -408,8 +388,8 @@ class TestDataInterface:
         file_data = b'test content'
         file_storage = FileStorage(io.BytesIO(file_data), 'test.txt', content_type='text/plain')
 
-        crc = data_interface.save_file(file_storage, test_user)
-        file_path = data_interface.files_dir / str(crc)
+        blob_id = data_interface.save_file(file_storage, test_user)
+        file_path = data_interface.files_dir / str(blob_id)
 
         assert file_path.exists()
 
@@ -420,41 +400,8 @@ class TestDataInterface:
 
         # Metadata should be cleaned up
         metadata = data_interface.get_metadata()
-        assert crc not in metadata.files
-        assert not any(f.crc == crc for f in metadata.users[test_user.id].files)
-
-    def test_delete_file_multiple_users(self, data_interface, test_user, test_user2):
-        """Test deleting file when multiple users have it"""
-        file_data = b'shared content'
-
-        file_storage1 = FileStorage(io.BytesIO(file_data), 'file1.txt', content_type='text/plain')
-        file_storage2 = FileStorage(io.BytesIO(file_data), 'file2.txt', content_type='text/plain')
-
-        crc = data_interface.save_file(file_storage1, test_user)
-        data_interface.save_file(file_storage2, test_user2)
-
-        file_path = data_interface.files_dir / str(crc)
-        assert file_path.exists()
-
-        # Delete from first user
-        data_interface.delete_file('file1.txt', test_user)
-
-        # File should still exist (user2 still has it)
-        assert file_path.exists()
-
-        # Metadata should still have the file
-        metadata = data_interface.get_metadata()
-        assert crc in metadata.files
-        assert not any(f.crc == crc for f in metadata.users[test_user.id].files)
-        assert any(f.crc == crc for f in metadata.users[test_user2.id].files)
-
-        # Delete from second user
-        data_interface.delete_file('file2.txt', test_user2)
-
-        # Now file should be deleted
-        assert not file_path.exists()
-        metadata = data_interface.get_metadata()
-        assert crc not in metadata.files
+        assert blob_id not in metadata.files
+        assert not any(f.blob_id == blob_id for f in metadata.users[test_user.id].files)
 
     def test_list_files(self, data_interface, test_user):
         """Test listing user files"""
@@ -689,14 +636,14 @@ class TestFileStoreRoutes:
             users={auth_mock.id: UserMetadata(
                 user_id=auth_mock.id,
                 files=[
-                    UserFileEntry(crc=1, original_name='file1.txt', path='file1.txt'),
-                    UserFileEntry(crc=2, original_name='file2.txt', path='file2.txt'),
+                    UserFileEntry(blob_id=1, original_name='file1.txt', path='file1.txt'),
+                    UserFileEntry(blob_id=2, original_name='file2.txt', path='file2.txt'),
                 ],
                 folders=['docs'],
             )},
             files={
-                1: FileMetadata(crc=1, original_name='file1.txt', size=1, upload_date='x'),
-                2: FileMetadata(crc=2, original_name='file2.txt', size=1, upload_date='x'),
+                1: FileMetadata(blob_id=1, original_name='file1.txt', size=1, upload_date='x'),
+                2: FileMetadata(blob_id=2, original_name='file2.txt', size=1, upload_date='x'),
             },
         )
 

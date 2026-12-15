@@ -1,7 +1,7 @@
-import binascii
 import io
 import logging
 import os
+import secrets
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO, List, Optional
 
 from PIL import Image
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from werkzeug.datastructures import FileStorage
 
 from web_app.data_interface import DataClass, DataInterface as BaseDataInterface, OrphanScan
@@ -32,7 +32,12 @@ def format_file_size(size_bytes: int) -> str:
 
 
 class FileMetadata(BaseModel):
-    crc: int
+    # A random ID naming the stored blob. Blobs are never shared between uploads,
+    # so no upload can be pointed at someone else's content. Stored as "crc"
+    # because IDs used to be content checksums; old IDs remain valid.
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    blob_id: int = Field(alias="crc")
     original_name: str  # First uploaded name (for reference)
     size: int
     upload_date: str  # ISO format datetime string
@@ -41,7 +46,9 @@ class FileMetadata(BaseModel):
 
 
 class UserFileEntry(BaseModel):
-    crc: int
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    blob_id: int = Field(alias="crc")
     original_name: str  # User's name for this file
     path: str = ""
     uploaded_at: str = ""
@@ -63,7 +70,7 @@ class _SpooledUpload:
     """An upload written to a temp file in files/, sealed if it is small enough."""
 
     temp_path: Path
-    crc: int
+    blob_id: int
     size: int
     encrypted: bool
 
@@ -150,14 +157,14 @@ class DataInterface(BaseDataInterface):
 
     def _cleanup_unreferenced(self, metadata: Metadata) -> None:
         referenced = {
-            entry.crc
+            entry.blob_id
             for user_metadata in metadata.users.values()
             for entry in user_metadata.files
         }
-        for crc in set(metadata.files) - referenced:
-            self.atomic_delete(self._blob_path(crc))
-            self.atomic_delete(self.get_thumbnail_path(crc))
-            metadata.files.pop(crc, None)
+        for blob_id in set(metadata.files) - referenced:
+            self.atomic_delete(self._blob_path(blob_id))
+            self.atomic_delete(self.get_thumbnail_path(blob_id))
+            metadata.files.pop(blob_id, None)
 
     def get_user_metadata(self, user: User) -> UserMetadata:
         """Get user metadata, creates new if doesn't exist."""
@@ -177,14 +184,13 @@ class DataInterface(BaseDataInterface):
         """
         self.files_dir.mkdir(parents=True, exist_ok=True)
         config = ConfigManager().file_store
-        crc = 0
+        blob_id = secrets.randbits(config.blob_id_bits)
         file_size = 0
         buffer: bytearray | None = bytearray()
         with tempfile.NamedTemporaryFile(dir=self.files_dir, delete=False) as temp_file:
             temp_path = Path(temp_file.name)
             try:
                 while chunk := file_storage.stream.read(config.upload_stream_chunk_bytes):
-                    crc = binascii.crc32(chunk, crc)
                     file_size += len(chunk)
                     if buffer is None:
                         temp_file.write(chunk)
@@ -194,11 +200,11 @@ class DataInterface(BaseDataInterface):
                         temp_file.write(buffer)
                         buffer = None
                 if buffer is not None:
-                    temp_file.write(encryption_client.encrypt(self._blob_label(crc), bytes(buffer)))
+                    temp_file.write(encryption_client.encrypt(self._blob_label(blob_id), bytes(buffer)))
             except Exception:
                 temp_path.unlink(missing_ok=True)
                 raise
-        return _SpooledUpload(temp_path, crc, file_size, encrypted=buffer is not None)
+        return _SpooledUpload(temp_path, blob_id, file_size, encrypted=buffer is not None)
 
     def save_file(
         self,
@@ -207,7 +213,7 @@ class DataInterface(BaseDataInterface):
         relative_path: str | None = None,
         metadata: Metadata | None = None,
     ) -> int:
-        """Save a file and return its CRC."""
+        """Save a file and return its blob ID."""
         upload = self._stream_upload(file_storage)
 
         # Standalone call: the metadata read->mutate->save must be atomic across
@@ -222,7 +228,7 @@ class DataInterface(BaseDataInterface):
         return self._save_file_metadata(file_storage, user, relative_path, upload, metadata)
 
     def _save_file_metadata(self, file_storage, user, relative_path, upload: _SpooledUpload, metadata):
-        crc = upload.crc
+        blob_id = upload.blob_id
         user_metadata = self._user_metadata(metadata, user)
         stored_path = self._normalise_path(relative_path or file_storage.filename)
         existing_entry = next(
@@ -230,45 +236,35 @@ class DataInterface(BaseDataInterface):
             None,
         )
 
-        # Ignore duplicate uploads for the same user when content matches.
-        if (existing_entry and existing_entry.crc == crc) or (
-            relative_path is None and any(entry.crc == crc for entry in user_metadata.files)
-        ):
-            upload.temp_path.unlink(missing_ok=True)
-            return crc
+        if blob_id in metadata.files:
+            # Random 63-bit IDs make this practically impossible; never overwrite a blob.
+            raise RuntimeError('Blob ID already in use')
+        file_path = self._blob_path(blob_id)
+        os.replace(upload.temp_path, file_path)
+        file_path.chmod(ConfigManager().app_data_file_mode)
+        metadata.files[blob_id] = FileMetadata(
+            blob_id=blob_id,
+            original_name=file_storage.filename,
+            size=upload.size,
+            upload_date=datetime.now().isoformat(),
+            mime_type=file_storage.content_type or 'application/octet-stream',
+            encrypted=upload.encrypted,
+        )
 
-        # Check if file content already exists on disk
-        if crc not in metadata.files:
-            file_path = self._blob_path(crc)
-            os.replace(upload.temp_path, file_path)
-            file_path.chmod(ConfigManager().app_data_file_mode)
-
-            # Create file metadata (use first uploaded name as reference)
-            file_metadata = FileMetadata(
-                crc=crc,
-                original_name=file_storage.filename,
-                size=upload.size,
-                upload_date=datetime.now().isoformat(),
-                mime_type=file_storage.content_type or 'application/octet-stream',
-                encrypted=upload.encrypted,
-            )
-            metadata.files[crc] = file_metadata
-        else:
-            upload.temp_path.unlink(missing_ok=True)
-
+        # A replaced file's old blob is removed by the caller's _cleanup_unreferenced.
         if existing_entry:
             user_metadata.files.remove(existing_entry)
 
         # Add to user's file list for new user content entry.
         user_file_entry = UserFileEntry(
-            crc=crc,
+            blob_id=blob_id,
             original_name=PurePosixPath(stored_path).name,
             path=stored_path,
             uploaded_at=datetime.now().isoformat(),
         )
         user_metadata.files.append(user_file_entry)
         self._ensure_parent_folders(user_metadata, stored_path)
-        return crc
+        return blob_id
 
     def save_files(
         self,
@@ -290,7 +286,7 @@ class DataInterface(BaseDataInterface):
         total_size = sum(upload.size for upload, _, _ in streamed)
         try:
             with self.edit_metadata() as metadata:
-                original_crcs = set(metadata.files)
+                original_blob_ids = set(metadata.files)
                 self.validate_batch_quota(
                     paths, total_size, user, metadata=metadata,
                 )
@@ -321,13 +317,12 @@ class DataInterface(BaseDataInterface):
                 except Exception:
                     # Roll back files written to disk this call; edit_metadata
                     # discards the in-memory metadata changes on the raise.
-                    for crc in set(metadata.files) - original_crcs:
-                        self.atomic_delete(self._blob_path(crc))
-                        self.atomic_delete(self.get_thumbnail_path(crc))
+                    for blob_id in set(metadata.files) - original_blob_ids:
+                        self.atomic_delete(self._blob_path(blob_id))
+                        self.atomic_delete(self.get_thumbnail_path(blob_id))
                     raise
         finally:
-            # Any temp files not consumed by os.replace (duplicate content) are
-            # cleaned by _save_file_metadata; sweep leftovers on error paths.
+            # Sweep temp files that os.replace did not consume because the batch failed.
             for upload, _, _ in streamed:
                 upload.temp_path.unlink(missing_ok=True)
         return total_size
@@ -341,7 +336,7 @@ class DataInterface(BaseDataInterface):
             raise FileNotFoundError('Folder not found')
         prefix = f'{folder_path}/'
         files = [
-            (entry_path, metadata.files[entry.crc])
+            (entry_path, metadata.files[entry.blob_id])
             for entry in user_metadata.files
             if (entry_path := self._entry_path(entry)).startswith(prefix)
         ]
@@ -360,22 +355,22 @@ class DataInterface(BaseDataInterface):
 
         for user_file in user_metadata.files:
             if self._entry_path(user_file) == target_path:
-                return metadata.files[user_file.crc]
+                return metadata.files[user_file.blob_id]
 
         raise FileNotFoundError('File not found')
 
     def open_blob(self, file: FileMetadata) -> BinaryIO:
         """Open a file's original contents, decrypting it if it is stored sealed."""
-        path = self._blob_path(file.crc)
+        path = self._blob_path(file.blob_id)
         if not file.encrypted:
             return path.open('rb')
-        return io.BytesIO(encryption_client.decrypt(self._blob_label(file.crc), path.read_bytes()))
+        return io.BytesIO(encryption_client.decrypt(self._blob_label(file.blob_id), path.read_bytes()))
 
-    def _blob_path(self, crc: int) -> Path:
-        return self.files_dir / str(crc)
+    def _blob_path(self, blob_id: int) -> Path:
+        return self.files_dir / str(blob_id)
 
-    def _blob_label(self, crc: int) -> str:
-        return self.store_label(self._blob_path(crc))
+    def _blob_label(self, blob_id: int) -> str:
+        return self.store_label(self._blob_path(blob_id))
 
     def delete_file(self, filename: str, user: User) -> None:
         """Delete a file from the user's storage."""
@@ -485,12 +480,12 @@ class DataInterface(BaseDataInterface):
             entry_path = self._entry_path(entry)
             if not entry_path.startswith(prefix) or '/' in entry_path[len(prefix):]:
                 continue
-            file_meta = metadata.files.get(entry.crc)
+            file_meta = metadata.files.get(entry.blob_id)
             if file_meta:
                 files.append({
                     'name': entry_path[len(prefix):], 'path': entry_path, 'size': file_meta.size,
                     'size_formatted': format_file_size(file_meta.size), 'mime_type': file_meta.mime_type,
-                    'crc': entry.crc,
+                    'blob_id': entry.blob_id,
                 })
         result = {
             'folders': direct_folders,
@@ -501,10 +496,10 @@ class DataInterface(BaseDataInterface):
 
         upload_times = {
             self._entry_path(entry): datetime.fromisoformat(
-                entry.uploaded_at or metadata.files[entry.crc].upload_date
+                entry.uploaded_at or metadata.files[entry.blob_id].upload_date
             ).timestamp()
             for entry in user_metadata.files
-            if entry.crc in metadata.files
+            if entry.blob_id in metadata.files
         }
         items = []
         for folder in direct_folders:
@@ -689,7 +684,7 @@ class DataInterface(BaseDataInterface):
 
         files = []
         for user_file in user_metadata.files:
-            file_meta = metadata.files.get(user_file.crc)
+            file_meta = metadata.files.get(user_file.blob_id)
             if file_meta:
                 upload_date = datetime.fromisoformat(user_file.uploaded_at or file_meta.upload_date)
                 files.append({
@@ -698,7 +693,7 @@ class DataInterface(BaseDataInterface):
                     'size_formatted': format_file_size(file_meta.size),
                     'modified': upload_date,
                     'modified_formatted': upload_date.strftime('%Y-%m-%d %H:%M'),
-                    'crc': file_meta.crc,
+                    'blob_id': file_meta.blob_id,
                     'mime_type': file_meta.mime_type
                 })
 
@@ -716,7 +711,7 @@ class DataInterface(BaseDataInterface):
 
         total_size = 0
         for user_file in user_metadata.files:
-            file_meta = metadata.files.get(user_file.crc)
+            file_meta = metadata.files.get(user_file.blob_id)
             if file_meta:
                 total_size += file_meta.size
 
@@ -734,7 +729,7 @@ class DataInterface(BaseDataInterface):
         if user_metadata:
             replacing = {self._normalise_path(path) for path in paths}
             for entry in user_metadata.files:
-                if file_meta := metadata.files.get(entry.crc):
+                if file_meta := metadata.files.get(entry.blob_id):
                     current_size += file_meta.size
                     if self._entry_path(entry) in replacing:
                         replaced_size += file_meta.size
@@ -747,13 +742,13 @@ class DataInterface(BaseDataInterface):
         if final_size > max_storage:
             raise ValueError(f'Upload exceeds the {format_file_size(max_storage)} storage limit')
 
-    def get_thumbnail_path(self, crc: int) -> Path:
+    def get_thumbnail_path(self, blob_id: int) -> Path:
         """Get the path to a thumbnail file; its contents are always sealed."""
-        return self.thumbnails_dir / f"{crc}.jpg"
+        return self.thumbnails_dir / f"{blob_id}.jpg"
 
-    def _read_thumbnail(self, crc: int) -> Optional[bytes]:
+    def _read_thumbnail(self, blob_id: int) -> Optional[bytes]:
         """A stored thumbnail's JPEG bytes, or None if it is missing or not yet sealed."""
-        path = self.get_thumbnail_path(crc)
+        path = self.get_thumbnail_path(blob_id)
         if not path.exists():
             return None
         data = path.read_bytes()
@@ -763,7 +758,7 @@ class DataInterface(BaseDataInterface):
 
     def create_thumbnail(self, file: FileMetadata, max_size: tuple = (300, 300)) -> Optional[bytes]:
         """Create and store a sealed thumbnail for an image file, returning its JPEG bytes."""
-        if not self._blob_path(file.crc).exists():
+        if not self._blob_path(file.blob_id).exists():
             return None
 
         # Outside the try: a locked server or a tampered file must not read as "not an image".
@@ -786,18 +781,18 @@ class DataInterface(BaseDataInterface):
             except Exception as e:
                 log_event(
                     "file_store", "file_store.thumbnail_create_failed",
-                    level=logging.ERROR, crc=file.crc, exc_info=e,
+                    level=logging.ERROR, blob_id=file.blob_id, exc_info=e,
                     error_type=type(e).__name__,
                 )
                 return None
 
         thumbnail = output.getvalue()
-        path = self.get_thumbnail_path(file.crc)
+        path = self.get_thumbnail_path(file.blob_id)
         self.atomic_write(path, encryption_client.encrypt(self.store_label(path), thumbnail))
         return thumbnail
 
     def get_thumbnail_for_file(self, filename: str, user: User) -> Optional[tuple[int, bytes]]:
-        """Get or create a user's file's thumbnail, as (crc, JPEG bytes)."""
+        """Get or create a user's file's thumbnail, as (blob_id, JPEG bytes)."""
         try:
             file = self.get_file(filename, user)
         except (FileNotFoundError, ValueError) as e:
@@ -807,15 +802,15 @@ class DataInterface(BaseDataInterface):
                 error_type=type(e).__name__,
             )
             return None
-        thumbnail = self._read_thumbnail(file.crc) or self.create_thumbnail(file)
-        return (file.crc, thumbnail) if thumbnail is not None else None
+        thumbnail = self._read_thumbnail(file.blob_id) or self.create_thumbnail(file)
+        return (file.blob_id, thumbnail) if thumbnail is not None else None
 
     def plaintext_files(self) -> Iterator[Path]:
         yield from super().plaintext_files()
         limit = ConfigManager().file_store.encrypted_file_max_bytes
-        for crc, file in sorted(self.get_metadata().files.items()):
-            if not file.encrypted and file.size <= limit and self._blob_path(crc).exists():
-                yield self._blob_path(crc)
+        for blob_id, file in sorted(self.get_metadata().files.items()):
+            if not file.encrypted and file.size <= limit and self._blob_path(blob_id).exists():
+                yield self._blob_path(blob_id)
         if self.thumbnails_dir.exists():
             for path in sorted(self.thumbnails_dir.glob("*.jpg")):
                 if not is_sealed(path.read_bytes()):
@@ -832,13 +827,13 @@ class DataInterface(BaseDataInterface):
             return True
         return super().encrypt_plaintext_file(path)
 
-    def _encrypt_blob(self, crc: int) -> bool:
+    def _encrypt_blob(self, blob_id: int) -> bool:
         """Seal a small plaintext blob and flag it encrypted; False if there is nothing to do."""
         with self.edit_metadata() as metadata:
-            file = metadata.files.get(crc)
+            file = metadata.files.get(blob_id)
             if file is None or file.encrypted or file.size > ConfigManager().file_store.encrypted_file_max_bytes:
                 return False
-            path, label = self._blob_path(crc), self._blob_label(crc)
+            path, label = self._blob_path(blob_id), self._blob_label(blob_id)
             data = path.read_bytes()
             if not self._is_sealed_blob(label, data):
                 self.atomic_write(path, encryption_client.encrypt(label, data))
@@ -862,9 +857,9 @@ class DataInterface(BaseDataInterface):
         return self.metadata_file
 
     def orphan_scan(self) -> OrphanScan:
-        crcs = self.get_metadata().files
-        blobs = frozenset(self.files_dir / str(crc) for crc in crcs)
-        thumbnails = frozenset(self.get_thumbnail_path(crc) for crc in crcs)
+        blob_ids = self.get_metadata().files
+        blobs = frozenset(self.files_dir / str(blob_id) for blob_id in blob_ids)
+        thumbnails = frozenset(self.get_thumbnail_path(blob_id) for blob_id in blob_ids)
         return OrphanScan(
             directories=(self.files_dir, self.thumbnails_dir),
             referenced=blobs | thumbnails,
@@ -881,14 +876,14 @@ class DataInterface(BaseDataInterface):
             if user_metadata is None:
                 return
 
-            user_crcs = {user_file.crc for user_file in user_metadata.files}
-            referenced_crcs = {
-                user_file.crc
+            user_blob_ids = {user_file.blob_id for user_file in user_metadata.files}
+            referenced_blob_ids = {
+                user_file.blob_id
                 for other_user_metadata in metadata.users.values()
                 for user_file in other_user_metadata.files
             }
 
-            for crc in user_crcs - referenced_crcs:
-                self.atomic_delete(self._blob_path(crc))
-                self.atomic_delete(self.get_thumbnail_path(crc))
-                metadata.files.pop(crc, None)
+            for blob_id in user_blob_ids - referenced_blob_ids:
+                self.atomic_delete(self._blob_path(blob_id))
+                self.atomic_delete(self.get_thumbnail_path(blob_id))
+                metadata.files.pop(blob_id, None)
