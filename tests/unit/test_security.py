@@ -112,3 +112,39 @@ class TestAPIAdminOnly:
         })
         assert response.status_code == 403
         assert 'Admin access required' in response.get_json().get('error', '')
+
+
+class TestEncryptedRequestDecompression:
+    def _encrypt(self, public_pem: str, plaintext: bytes) -> dict:
+        import base64
+        import gzip
+        import os
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        public_key = serialization.load_pem_public_key(public_pem.encode())
+        aes_key, nonce = AESGCM.generate_key(bit_length=256), os.urandom(12)
+        encrypted_key = public_key.encrypt(aes_key, padding.OAEP(
+            mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None,
+        ))
+        encrypted_data = AESGCM(aes_key).encrypt(nonce, gzip.compress(plaintext), None)
+        b64 = lambda data: base64.b64encode(data).decode()
+        return {'encrypted_key': b64(encrypted_key), 'encrypted_data': b64(encrypted_data), 'nonce': b64(nonce)}
+
+    def test_oversized_decompressed_body_is_refused(self, client):
+        from web_app.auth import decode_decrypt_decompress, generate_ephemeral_keypair
+        from web_app.config import ConfigManager
+        from web_app.errors import APIError
+
+        limit = ConfigManager().encrypted_request_max_bytes
+        bomb = b'{"x": "' + b'a' * (limit * 50) + b'"}'
+
+        with client.application.app_context():
+            session_id, public_pem = generate_ephemeral_keypair()
+            with pytest.raises(APIError, match='too large'):
+                decode_decrypt_decompress(self._encrypt(public_pem, bomb) | {'session_id': session_id})
+
+            session_id, public_pem = generate_ephemeral_keypair()
+            payload = self._encrypt(public_pem, b'{"name": "ok"}') | {'session_id': session_id}
+            assert decode_decrypt_decompress(payload) == {'name': 'ok'}

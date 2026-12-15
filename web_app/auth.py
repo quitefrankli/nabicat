@@ -199,9 +199,13 @@ def decode_decrypt_decompress(encrypted_payload: dict) -> dict:
         aesgcm = AESGCM(aes_key)
         compressed_data = aesgcm.decrypt(nonce, encrypted_data, None)
         
-        # Decompress and parse JSON
+        # Decompress and parse JSON, reading at most one byte past the cap so a
+        # gzip bomb is never inflated in full.
+        max_bytes = ConfigManager().encrypted_request_max_bytes
         with gzip.GzipFile(fileobj=BytesIO(compressed_data)) as gz:
-            json_data = gz.read()
+            json_data = gz.read(max_bytes + 1)
+        if len(json_data) > max_bytes:
+            raise APIError("Encrypted request is too large")
         
         # Clean up: delete the ephemeral key after successful decryption
         _delete_ephemeral_key(session_id)

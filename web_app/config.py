@@ -754,6 +754,9 @@ class ConfigManager:
         # TTL for the ephemeral RSA keypair minted during the encrypted-request
         # handshake. Surfaced to clients as `expires_in` in /api/handshake.
         self.ephemeral_key_ttl_s = 300
+        # Largest decompressed body accepted in an encrypted request; bounds
+        # gzip bombs sent before the caller is authenticated.
+        self.encrypted_request_max_bytes = 1024 * 1024
         self.llm = LLMConfig()
         self.tubio = TubioConfig(lambda: self.save_data_path)
         self.todoist = TodoistConfig()
