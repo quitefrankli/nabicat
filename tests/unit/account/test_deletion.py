@@ -19,10 +19,12 @@ class TestDeleteAccountRoute:
         assert '/account/login' in response.location
 
     @patch('web_app.account_api.get_all_data_interfaces')
+    @patch('web_app.auth.DataInterface')
     @patch('web_app.account_api.DataInterface')
     def test_delete_account_success(
         self,
         mock_data_interface,
+        mock_auth_data_interface,
         mock_get_all_data_interfaces,
         logged_in_user,
         regular_user,
@@ -46,6 +48,7 @@ class TestDeleteAccountRoute:
             ),
         ])
         wire_edit_users(mock_data_interface, users_file)
+        mock_auth_data_interface.return_value.load_users.return_value = users_file
 
         with caplog.at_level(logging.INFO):
             response = logged_in_user.post(

@@ -7,7 +7,7 @@ from typing import * # type: ignore
 from flask import request, Blueprint, render_template
 
 from web_app.data_interface import DataInterface
-from web_app.auth import from_req, limiter
+from web_app.auth import TooManyPasswordAttempts, from_req, limiter, verify_password_attempt
 from web_app.config import ConfigManager
 from web_app.data_registry import get_all_data_interfaces
 from web_app.encryption import client as encryption_client
@@ -39,10 +39,20 @@ def login():
     
     username = from_req('username')
     password = from_req('password')
-    user = DataInterface().load_users().get(username)
-    authenticated = user is not None and user.verify_password(password)
+    try:
+        user = verify_password_attempt(username, password)
+    except TooManyPasswordAttempts:
+        log_event(
+            "account",
+            "account.login_failed",
+            level=logging.WARNING,
+            user=username or None,
+            reason="too_many_attempts",
+        )
+        flask.flash('Too many failed attempts. Please try again later.', category='error')
+        return get_default_redirect()
 
-    if authenticated:
+    if user is not None:
         flask_login.login_user(user, remember=True)
         log_event(
             "account",
@@ -85,6 +95,17 @@ def revoke_oauth():
     flask.flash('ChatGPT access has been revoked', category='info')
     return flask.redirect(flask.url_for('home'))
 
+def _reject_password(user_id: str, reason: str, message: str):
+    log_event(
+        "account",
+        "account.delete_rejected",
+        level=logging.WARNING,
+        user=user_id,
+        reason=reason,
+    )
+    flask.flash(message, category='error')
+    return flask.redirect(flask.url_for('.delete_account'))
+
 @account_api.route('/delete', methods=["GET", "POST"])
 @flask_login.login_required
 @limiter.limit(lambda: ConfigManager().rate_limits.account_delete, methods=["POST"])
@@ -113,6 +134,14 @@ def delete_account():
         return flask.redirect(flask.url_for('.delete_account'))
 
     try:
+        if verify_password_attempt(current_user_id, password) is None:
+            return _reject_password(current_user_id, "invalid_password", 'Password is incorrect')
+    except TooManyPasswordAttempts:
+        return _reject_password(
+            current_user_id, "too_many_attempts", 'Too many failed attempts. Please try again later.'
+        )
+
+    try:
         with DataInterface().edit_users() as users:
             user = users.get(current_user_id)
             if user is None:
@@ -126,17 +155,6 @@ def delete_account():
                 flask_login.logout_user()
                 flask.flash('Account not found', category='error')
                 return get_default_redirect()
-
-            if not user.verify_password(password):
-                log_event(
-                    "account",
-                    "account.delete_rejected",
-                    level=logging.WARNING,
-                    user=current_user_id,
-                    reason="invalid_password",
-                )
-                flask.flash('Password is incorrect', category='error')
-                return flask.redirect(flask.url_for('.delete_account'))
 
             admin_count = sum(1 for existing_user in users.root if existing_user.is_admin)
             if user.is_admin and admin_count <= 1:

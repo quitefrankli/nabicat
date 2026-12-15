@@ -2,7 +2,8 @@ import base64
 import gzip
 import json
 import logging
-from functools import wraps
+import secrets
+from functools import cache, wraps
 from io import BytesIO
 
 import flask
@@ -23,6 +24,7 @@ from web_app.users import User
 
 
 _EPHEMERAL_KEY_PREFIX = "nabicat:ephkey:"
+_PASSWORD_FAILURES_PREFIX = "nabicat:pwfail:"
 
 
 def _store_ephemeral_key(session_id: str, private_key) -> None:
@@ -119,14 +121,58 @@ def cur_user() -> User:
         raise TypeError("Current user is not an instance of User")
     return flask_login.current_user
 
+class TooManyPasswordAttempts(AuthenticationError):
+    def __init__(self):
+        super().__init__(
+            "Too many failed password attempts; try again later",
+            reason="password_attempts_exceeded", status=429,
+        )
+
+
+@cache
+def _decoy_user() -> User:
+    """A user nobody can log in as. Unknown usernames are checked against it so
+    that response times do not reveal which usernames exist."""
+    return User.create(username="", password=secrets.token_urlsafe(), folder="")
+
+
+def verify_password_attempt(username: str, password: str) -> User | None:
+    """Return the user if the password is right, else None.
+
+    Every password check goes through here, so failures are counted across all
+    login routes, per username and per IP. Raises TooManyPasswordAttempts while
+    either has failed too often recently, without checking the password.
+    """
+    limits = ConfigManager().rate_limits
+    user_key = f"{_PASSWORD_FAILURES_PREFIX}user:{username}"
+    ip_key = f"{_PASSWORD_FAILURES_PREFIX}ip:{get_remote_address()}"
+    redis = get_redis()
+    if (
+        int(redis.get(user_key) or 0) >= limits.password_failures_per_user
+        or int(redis.get(ip_key) or 0) >= limits.password_failures_per_ip
+    ):
+        log_event(
+            "account", "account.password_attempts_exceeded",
+            level=logging.WARNING, user=username or None,
+        )
+        raise TooManyPasswordAttempts()
+
+    user = DataInterface().load_users().get(username)
+    if (user or _decoy_user()).verify_password(password) and user is not None:
+        # The IP count is kept, or an attacker could reset it by logging in to their own account.
+        redis.delete(user_key)
+        return user
+    for key in (user_key, ip_key):
+        if redis.incr(key) == 1:
+            redis.expire(key, limits.password_failure_window_s)
+    return None
+
+
 def authenticate_user(username: str, password: str, require_admin: bool = True) -> bool:
     if not username or not password:
         return False
-
-    user = DataInterface().load_users().get(username)
-    return user is not None and user.verify_password(password) and (
-        not require_admin or user.is_admin
-    )
+    user = verify_password_attempt(username, password)
+    return user is not None and (not require_admin or user.is_admin)
 
 def generate_ephemeral_keypair() -> tuple[str, str]:
     """

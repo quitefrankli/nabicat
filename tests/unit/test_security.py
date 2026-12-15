@@ -64,7 +64,7 @@ class TestLoginCookiesAndRedirects:
     @pytest.fixture
     def login(self, client):
         user = User.create(username='alice', password='pass', folder='af')
-        with patch('web_app.account_api.DataInterface') as mock_di:
+        with patch('web_app.auth.DataInterface') as mock_di:
             mock_di.return_value.load_users.return_value = {user.id: user}
             yield lambda next_url=None: client.post(
                 '/account/login',
@@ -231,3 +231,36 @@ class TestRateLimits:
         assert codes[:-1] == [200] * allowed
         assert codes[-1] == 429
 
+
+class TestPasswordThrottle:
+    @patch('web_app.auth.DataInterface')
+    def test_failures_on_one_route_lock_out_every_password_route(self, mock_di, client):
+        from web_app.config import ConfigManager
+
+        user = User.create(username='alice', password='right', folder='af')
+        mock_di.return_value.load_users.return_value = {user.id: user}
+        login = lambda password: client.post('/account/login', data={'username': 'alice', 'password': password})  # noqa: E731
+
+        for _ in range(ConfigManager().rate_limits.password_failures_per_user):
+            login('wrong')
+
+        assert login('right').location.endswith('/account/login')
+        with client.session_transaction() as sess:
+            assert '_user_id' not in sess
+        token = client.post('/api/token', json={'username': 'alice', 'password': 'right'})
+        assert token.status_code == 429
+
+    @patch('web_app.auth.DataInterface')
+    def test_a_correct_password_clears_the_username_count(self, mock_di, client):
+        from web_app.config import ConfigManager
+
+        user = User.create(username='alice', password='right', folder='af')
+        mock_di.return_value.load_users.return_value = {user.id: user}
+        login = lambda password: client.post('/account/login', data={'username': 'alice', 'password': password})  # noqa: E731
+
+        for _ in range(ConfigManager().rate_limits.password_failures_per_user - 1):
+            login('wrong')
+        assert login('right').location.endswith('/')
+        client.post('/account/logout')
+        login('wrong')
+        assert login('right').location.endswith('/')

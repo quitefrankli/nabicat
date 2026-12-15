@@ -6,7 +6,7 @@ from web_app.users import User, UsersFile
 
 
 class TestLoginRoute:
-    @patch('web_app.account_api.DataInterface')
+    @patch('web_app.auth.DataInterface')
     def test_login_accepts_hashed_password(
         self,
         mock_data_interface,
@@ -33,7 +33,7 @@ class TestLoginRoute:
         'legacy-password', '', 'nabicat$', 'nabicat$invalid',
         'nabicat$scrypt:invalid$salt$hash',
     ])
-    @patch('web_app.account_api.DataInterface')
+    @patch('web_app.auth.DataInterface')
     def test_login_rejects_plaintext_and_malformed_passwords(
         self,
         mock_data_interface,
@@ -59,7 +59,7 @@ class TestLoginRoute:
             assert '_user_id' not in session
         mock_data_interface.return_value.edit_users.assert_not_called()
 
-    @patch('web_app.account_api.DataInterface')
+    @patch('web_app.auth.DataInterface')
     def test_login_rejects_incorrect_password_without_changing_hash(
         self,
         mock_data_interface,

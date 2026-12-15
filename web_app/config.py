@@ -28,6 +28,12 @@ class RateLimitConfig:
     api_handshake: str = "10 per minute"
     oauth_token: str = "10 per minute"
     crossword_generate: str = "20 per hour"
+    # Failed password checks, counted across every login route. A username is
+    # refused after too many failures, and so is an IP (set higher, since
+    # people can share one).
+    password_failures_per_user: int = 10
+    password_failures_per_ip: int = 30
+    password_failure_window_s: int = 15 * 60
 
 
 @dataclass

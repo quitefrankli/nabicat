@@ -6,6 +6,13 @@ from web_app.auth import authenticate_user
 from web_app.users import User
 
 
+@pytest.fixture(autouse=True)
+def _request(app):
+    """Password checks count failures per client IP, so they run inside a request."""
+    with app.test_request_context():
+        yield
+
+
 class TestAPIAuthentication:
     @patch('web_app.auth.DataInterface')
     def test_accepts_hashed_admin_password(self, mock_data_interface):
