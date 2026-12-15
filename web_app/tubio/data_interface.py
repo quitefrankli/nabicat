@@ -17,8 +17,21 @@ from web_app.logging_utils import log_event
 class Playlist(BaseModel):
     name: str
     audio_crcs: list[int] = Field(default_factory=list)
-    # NOTE this is used to indicate that the playlist is a "Surprise" playlist, which is ephemeral and can be cleaned up after a period of inactivity. If last_active is None, it is not a Surprise playlist.
+    # Set only on temporary playlists (Discover, Played from search), which
+    # expire after a period of inactivity. None marks a regular playlist.
     last_active: datetime | None = None
+
+    def is_expired(self, now: datetime | None = None) -> bool:
+        """True for a temporary playlist that has been inactive too long."""
+        if self.last_active is None:
+            return False
+        last_active = self.last_active
+        if last_active.tzinfo is None:
+            last_active = last_active.replace(tzinfo=timezone.utc)
+        cutoff = (now or datetime.now(timezone.utc)) - timedelta(
+            seconds=ConfigManager().tubio.temporary_playlist_inactivity_ttl_s
+        )
+        return last_active < cutoff
 
 class PlaybackTrim(BaseModel):
     start_s: float = 0
@@ -60,26 +73,55 @@ class UserMetadata(BaseModel):
             if playlist.last_active is None
         ]
 
-    def get_surprise_playlist(self) -> Playlist | None:
-        playlist = self.playlists.get(
-            ConfigManager().tubio.surprise_playlist_storage_key
-        )
-        if playlist is None or playlist.last_active is None:
+    def get_temporary_playlist(
+        self,
+        storage_key: str,
+        now: datetime | None = None,
+    ) -> Playlist | None:
+        """The active temporary playlist stored under storage_key, if any."""
+        playlist = self.playlists.get(storage_key)
+        if (
+            playlist is None
+            or playlist.last_active is None
+            or playlist.is_expired(now)
+        ):
             return None
         return playlist
 
-    def set_surprise_playlist(self, playlist: Playlist) -> None:
+    def set_temporary_playlist(self, storage_key: str, playlist: Playlist) -> None:
         if playlist.last_active is None:
-            raise ValueError("A Surprise playlist requires last_active")
-        self.playlists[
-            ConfigManager().tubio.surprise_playlist_storage_key
-        ] = playlist
+            raise ValueError("A temporary playlist requires last_active")
+        self.playlists[storage_key] = playlist
 
-    def pop_surprise_playlist(self) -> Playlist | None:
-        return self.playlists.pop(
-            ConfigManager().tubio.surprise_playlist_storage_key,
-            None,
-        )
+    def pop_temporary_playlist(
+        self,
+        storage_key: str,
+        now: datetime | None = None,
+    ) -> Playlist | None:
+        """Remove and return the active temporary playlist under storage_key."""
+        playlist = self.get_temporary_playlist(storage_key, now)
+        if playlist is not None:
+            del self.playlists[storage_key]
+        return playlist
+
+    def touch_accessible(self, audio_crc: int, now: datetime | None = None) -> bool:
+        """Whether this user may use the track, marking temporary use as activity.
+
+        A track is accessible when it is in a regular playlist or in an active
+        temporary playlist; every active temporary playlist holding it has its
+        last_active refreshed. Call inside edit_metadata() so that is saved.
+        """
+        now = now or datetime.now(timezone.utc)
+        accessible = False
+        for playlist in self.playlists.values():
+            if audio_crc not in playlist.audio_crcs:
+                continue
+            if playlist.last_active is None:
+                accessible = True
+            elif not playlist.is_expired(now):
+                playlist.last_active = now
+                accessible = True
+        return accessible
 
     def set_playback_trim(self, audio_crc: int, start_s: float, end_s: float) -> None:
         if start_s == 0 and end_s == 0:
@@ -239,19 +281,13 @@ class DataInterface(BaseDataInterface):
     ) -> None:
         """Expire temporary playlists and remove their unreferenced media."""
         now = now or datetime.now(timezone.utc)
-        cutoff = now - timedelta(
-            seconds=ConfigManager().tubio.surprise_playlist_inactivity_ttl_s
-        )
         expired_playlists = 0
         unused_crcs: set[int] = set()
 
         with self.edit_metadata() as metadata:
             for user_metadata in metadata.users.values():
                 for key, playlist in list(user_metadata.playlists.items()):
-                    last_active = playlist.last_active
-                    if last_active is not None and last_active.tzinfo is None:
-                        last_active = last_active.replace(tzinfo=timezone.utc)
-                    if last_active is not None and last_active < cutoff:
+                    if playlist.is_expired(now):
                         user_metadata.playlists.pop(key)
                         expired_playlists += 1
 
@@ -275,7 +311,7 @@ class DataInterface(BaseDataInterface):
 
         log_event(
             "tubio",
-            "tubio.surprise_cleanup_completed",
+            "tubio.temporary_playlist_cleanup_completed",
             removed=expired_playlists,
         )
         log_event(

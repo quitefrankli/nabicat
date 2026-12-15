@@ -16,6 +16,8 @@ from web_app.tubio.data_interface import (
 from web_app.config import ConfigManager
 from web_app.users import User
 
+SURPRISE_KEY = ConfigManager().tubio.surprise_playlist_storage_key
+
 
 @pytest.fixture(autouse=True)
 def _unlocked(unlocked_keyholder):
@@ -592,7 +594,7 @@ class TestPlaylistMutations:
             user_metadata = metadata.get_user(auth_mock.id)
             user_metadata.get_playlist("Favourites").audio_crcs = [101]
             user_metadata.get_playlist("Road Trip")
-            user_metadata.set_surprise_playlist(Playlist(
+            user_metadata.set_temporary_playlist(SURPRISE_KEY, Playlist(
                 name="Surprise Playlist",
                 audio_crcs=[101],
                 last_active=datetime.now(timezone.utc),
@@ -614,7 +616,7 @@ class TestPlaylistMutations:
         assert response.status_code == 302
         assert user_metadata.playlists["Favourites"].audio_crcs == []
         assert user_metadata.playlists["Road Trip"].audio_crcs == [101]
-        assert user_metadata.get_surprise_playlist().audio_crcs == [101]
+        assert user_metadata.get_temporary_playlist(SURPRISE_KEY).audio_crcs == [101]
 
     def test_moving_tracks_rejects_audio_outside_the_users_library(
         self, client, auth_mock, tubio_data
@@ -758,6 +760,7 @@ class TestSearchRoutes:
         html = response.get_json()['results_html']
         assert 'A Road Song' in html
         assert 'data-tubio-action="download-video"' in html
+        assert 'data-tubio-action="play-search-result"' in html
         assert 'data-tubio-action="search-page"' in html
         assert 'onclick=' not in html
         assert 'style=' not in html

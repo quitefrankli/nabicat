@@ -1,4 +1,3 @@
-import binascii
 import logging
 import random
 
@@ -10,70 +9,20 @@ from web_app.auth import cur_user, limiter
 from web_app.logging_utils import log_event
 from web_app.tubio import tubio_api
 from web_app.tubio.audio_downloader import AudioDownloader
-from web_app.tubio.data_interface import (
-    AudioMetadata,
-    DataInterface,
-    Metadata,
-    Playlist,
-)
+from web_app.tubio.data_interface import DataInterface, Playlist
 from web_app.tubio.routes.playlists import (
-    _track_data,
-    add_track_occurrences,
     get_cached_yt_vid_ids,
     get_playlists_data,
 )
+from web_app.tubio.routes.temporary import (
+    favourite_temporary_track,
+    reserve_audio_metadata,
+    temporary_playlist_payload,
+)
 
 
-def reserve_audio_metadata(metadata: Metadata, candidate: dict) -> int:
-    video_id = candidate["video_id"]
-    for audio in metadata.audios.values():
-        if audio.yt_video_id == video_id:
-            log_event(
-                "tubio",
-                "tubio.surprise_metadata_reused",
-                crc=audio.crc,
-                cached=audio.is_cached,
-            )
-            return audio.crc
-
-    attempts = ConfigManager().tubio.surprise_crc_collision_attempts
-    for attempt in range(attempts):
-        discriminator = video_id if attempt == 0 else f"{video_id}:{attempt}"
-        crc = binascii.crc32(discriminator.encode())
-        if crc in metadata.audios:
-            continue
-        metadata.audios[crc] = AudioMetadata(
-            crc=crc,
-            title=candidate.get("title", ""),
-            yt_video_id=video_id,
-            is_cached=False,
-            source_url=ConfigManager().tubio.youtube_watch_url_template.format(
-                video_id=video_id
-            ),
-        )
-        log_event(
-            "tubio",
-            "tubio.surprise_metadata_reserved",
-            crc=crc,
-            collision_attempt=attempt,
-        )
-        return crc
-    raise RuntimeError("Could not reserve a unique audio identifier")
-
-
-def _surprise_is_expired(
-    playlist: Playlist,
-    now: datetime | None = None,
-) -> bool:
-    if playlist.last_active is None:
-        return True
-    last_active = playlist.last_active
-    if last_active.tzinfo is None:
-        last_active = last_active.replace(tzinfo=timezone.utc)
-    cutoff = (now or datetime.now(timezone.utc)) - timedelta(
-        seconds=ConfigManager().tubio.surprise_playlist_inactivity_ttl_s
-    )
-    return last_active < cutoff
+def _surprise_key() -> str:
+    return ConfigManager().tubio.surprise_playlist_storage_key
 
 
 def _active_surprise(
@@ -87,8 +36,8 @@ def _active_surprise(
         user_metadata = metadata.users.get(cur_user().id)
         if user_metadata is None:
             return None
-        playlist = user_metadata.get_surprise_playlist()
-        if playlist is None or _surprise_is_expired(playlist, now):
+        playlist = user_metadata.get_temporary_playlist(_surprise_key(), now)
+        if playlist is None:
             return None
         if touch:
             playlist.last_active = now
@@ -100,50 +49,12 @@ def _surprise_payload(
     *,
     data: DataInterface | None = None,
 ) -> dict:
-    data = data or DataInterface()
-    metadata = data.get_metadata()
-    user_metadata = metadata.users.get(cur_user().id)
-    if user_metadata is None:
-        tracks = []
-    else:
-        favourites = set(
-            user_metadata.get_playlist(
-                ConfigManager().tubio.default_playlist_name
-            ).audio_crcs
-        )
-        tracks = add_track_occurrences([
-            _track_data(
-                data,
-                metadata.audios[crc],
-                user_metadata,
-                is_favourite=crc in favourites,
-            )
-            for crc in playlist.audio_crcs
-            if crc in metadata.audios
-        ])
-
-    missing_count = len(playlist.audio_crcs) - len(tracks)
-    log_event(
-        "tubio",
-        "tubio.surprise_payload_prepared",
-        tracks=len(tracks),
-        missing_metadata=missing_count,
-        last_active=playlist.last_active,
-    )
-    if missing_count:
-        log_event(
-            "tubio",
-            "tubio.surprise_metadata_missing",
-            level=logging.WARNING,
-            missing=missing_count,
-        )
-    payload = playlist.model_dump(mode="json")
-    payload["html"] = render_template(
+    return temporary_playlist_payload(
+        "surprise",
+        playlist,
         "surprise_playlist.html",
-        playlist_name=playlist.name,
-        playlist_data=tracks,
+        data=data or DataInterface(),
     )
-    return payload
 
 
 def _resolve_surprise_seed(
@@ -151,25 +62,16 @@ def _resolve_surprise_seed(
     *,
     data: DataInterface,
 ) -> tuple[str | None, str | None, int | None]:
-    metadata = data.get_metadata()
-    user_metadata = metadata.users.get(cur_user().id)
-    audio = metadata.audios.get(seed_crc)
-    if user_metadata is None or audio is None:
-        return None, "Track not found", 404
-
-    accessible = any(
-        seed_crc in playlist.audio_crcs
-        for playlist in user_metadata.get_playlists()
-    )
-    surprise = user_metadata.get_surprise_playlist()
-    if (
-        surprise is not None
-        and not _surprise_is_expired(surprise)
-        and seed_crc in surprise.audio_crcs
-    ):
-        accessible = True
-    if not accessible:
-        return None, "Track not found", 404
+    with data.edit_metadata() as metadata:
+        user_metadata = metadata.users.get(cur_user().id)
+        audio = metadata.audios.get(seed_crc)
+        if (
+            user_metadata is None
+            or audio is None
+            or not user_metadata.touch_accessible(seed_crc)
+        ):
+            return None, "Track not found", 404
+        audio = audio.model_copy(deep=True)
     if audio.yt_video_id:
         return audio.yt_video_id, None, None
 
@@ -302,8 +204,10 @@ def _grow_surprise(
 
     try:
         with data.edit_metadata() as metadata:
-            current = metadata.get_user(cur_user().id).get_surprise_playlist()
-            if current is None or _surprise_is_expired(current):
+            current = metadata.get_user(cur_user().id).get_temporary_playlist(
+                _surprise_key()
+            )
+            if current is None:
                 log_event(
                     "tubio",
                     "tubio.surprise_grow_rejected",
@@ -347,7 +251,7 @@ def get_surprise_playlist():
 
 
 @tubio_api.route("/surprise", methods=["POST"])
-@limiter.limit(lambda: ConfigManager().tubio.surprise_media_rate_limit)
+@limiter.limit(lambda: ConfigManager().tubio.temporary_media_rate_limit)
 def create_surprise_playlist():
     cfg = ConfigManager().tubio
     data = DataInterface()
@@ -391,8 +295,10 @@ def create_surprise_playlist():
     )
     try:
         with data.edit_metadata() as metadata:
-            existing = metadata.get_user(cur_user().id).get_surprise_playlist()
-            if existing is not None and not _surprise_is_expired(existing):
+            existing = metadata.get_user(cur_user().id).get_temporary_playlist(
+                _surprise_key()
+            )
+            if existing is not None:
                 existing.last_active = datetime.now(timezone.utc)
 
         candidates = _pick_surprise_candidates(
@@ -422,7 +328,10 @@ def create_surprise_playlist():
                 crc = reserve_audio_metadata(metadata, candidate)
                 if crc not in playlist.audio_crcs:
                     playlist.audio_crcs.append(crc)
-            metadata.get_user(cur_user().id).set_surprise_playlist(playlist)
+            metadata.get_user(cur_user().id).set_temporary_playlist(
+                _surprise_key(),
+                playlist,
+            )
         playlist = playlist.model_copy(deep=True)
         log_event(
             "tubio",
@@ -453,7 +362,7 @@ def create_surprise_playlist():
 
 
 @tubio_api.route("/surprise/grow", methods=["POST"])
-@limiter.limit(lambda: ConfigManager().tubio.surprise_media_rate_limit)
+@limiter.limit(lambda: ConfigManager().tubio.temporary_media_rate_limit)
 def grow_surprise_playlist():
     data = DataInterface()
     playlist = _active_surprise(touch=True, data=data)
@@ -469,42 +378,17 @@ def grow_surprise_playlist():
 
 
 @tubio_api.route("/surprise/tracks/<int:crc>/favourite", methods=["POST"])
-@limiter.limit(lambda: ConfigManager().tubio.surprise_media_rate_limit)
+@limiter.limit(lambda: ConfigManager().tubio.temporary_media_rate_limit)
 def favourite_surprise_track(crc: int):
     data = DataInterface()
-    with data.edit_metadata() as metadata:
-        user_metadata = metadata.users.get(cur_user().id)
-        playlist = (
-            user_metadata.get_surprise_playlist()
-            if user_metadata is not None
-            else None
-        )
-        if playlist is None or _surprise_is_expired(playlist):
-            log_event(
-                "tubio",
-                "tubio.surprise_favourite_rejected",
-                level=logging.WARNING,
-                crc=crc,
-                reason="playlist_not_found",
-            )
-            return {"error": "Surprise playlist not found"}, 404
-        if crc not in playlist.audio_crcs or crc not in metadata.audios:
-            log_event(
-                "tubio",
-                "tubio.surprise_favourite_rejected",
-                level=logging.WARNING,
-                crc=crc,
-                reason="track_not_found",
-            )
-            return {"error": "Surprise track not found"}, 404
-        playlist.last_active = datetime.now(timezone.utc)
-        user_metadata.add_to_playlist(
-            crc,
-            ConfigManager().tubio.default_playlist_name,
-        )
-        playlist = playlist.model_copy(deep=True)
-
-    log_event("tubio", "tubio.surprise_favourite_completed", crc=crc)
+    playlist, error = favourite_temporary_track(
+        "surprise",
+        _surprise_key(),
+        crc,
+        data=data,
+    )
+    if error is not None:
+        return error
     return {
         "success": True,
         "crc": crc,
@@ -517,7 +401,7 @@ def favourite_surprise_track(crc: int):
 
 
 @tubio_api.route("/surprise/save", methods=["POST"])
-@limiter.limit(lambda: ConfigManager().tubio.surprise_media_rate_limit)
+@limiter.limit(lambda: ConfigManager().tubio.temporary_media_rate_limit)
 def save_surprise_playlist():
     data = DataInterface()
     playlist = _active_surprise(touch=True, data=data)
@@ -551,8 +435,8 @@ def save_surprise_playlist():
                     reason="already_exists",
                 )
                 return {"error": f'Playlist "{playlist_name}" already exists'}, 409
-            playlist = user_metadata.pop_surprise_playlist()
-            if playlist is None or _surprise_is_expired(playlist):
+            playlist = user_metadata.pop_temporary_playlist(_surprise_key())
+            if playlist is None:
                 log_event(
                     "tubio",
                     "tubio.surprise_save_rejected",

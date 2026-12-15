@@ -2,7 +2,6 @@ import logging
 import math
 import secrets
 
-from datetime import datetime, timezone
 from pathlib import Path
 from flask import Response, flash, redirect, render_template, request, send_file, url_for
 
@@ -14,7 +13,6 @@ from web_app.tubio import tubio_api
 from web_app.tubio.audio_downloader import AudioDownloader
 from web_app.tubio.data_interface import AudioMetadata, DataInterface
 from web_app.tubio.routes.playlists import get_playlists_data
-from web_app.tubio.routes.surprise import _surprise_is_expired
 
 
 def _library_html(data: DataInterface) -> str:
@@ -376,25 +374,15 @@ def delete_audio(crc: int):
 
 
 @tubio_api.route("/audio/<int:crc>/cache", methods=["POST"])
-@limiter.limit(lambda: ConfigManager().tubio.surprise_media_rate_limit)
+@limiter.limit(lambda: ConfigManager().tubio.temporary_media_rate_limit)
 def cache_audio(crc: int):
     data = DataInterface()
     with data.edit_metadata() as metadata:
         user_metadata = metadata.users.get(cur_user().id)
-        if user_metadata is None:
-            surprise = None
-            can_access = False
-        else:
-            surprise = user_metadata.get_surprise_playlist()
-            if surprise is not None and _surprise_is_expired(surprise):
-                surprise = None
-            can_access = any(
-                crc in playlist.audio_crcs
-                for playlist in user_metadata.get_playlists()
-            )
-        if surprise is not None and crc in surprise.audio_crcs:
-            surprise.last_active = datetime.now(timezone.utc)
-            can_access = True
+        can_access = (
+            user_metadata is not None
+            and user_metadata.touch_accessible(crc)
+        )
         audio = metadata.audios.get(crc)
         if audio is not None:
             audio = audio.model_copy(deep=True)

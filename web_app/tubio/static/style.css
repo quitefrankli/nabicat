@@ -112,6 +112,8 @@ body {
   display: flex;
   gap: 1rem;
   height: calc(100vh - 110px - var(--tubio-trackbar-height) - env(safe-area-inset-bottom, 0px) - var(--tubio-trackbar-offset, 0px));
+  /* dvh follows iOS toolbars showing and hiding; vh above is the fallback. */
+  height: calc(100dvh - 110px - var(--tubio-trackbar-height) - env(safe-area-inset-bottom, 0px) - var(--tubio-trackbar-offset, 0px));
   padding: 0.75rem;
   box-sizing: border-box;
   position: relative;
@@ -480,7 +482,6 @@ body {
 @media (max-width: 768px) {
   .tubio-layout {
     flex-direction: row;
-    height: calc(100vh - 110px - var(--tubio-trackbar-height) - env(safe-area-inset-bottom, 0px) - var(--tubio-trackbar-offset, 0px));
   }
   .tubio-main {
     flex: 1 1 100%;
@@ -667,6 +668,19 @@ body {
   border-color: var(--hw-sage-dark, #6B8E5A);
 }
 
+/* Keep the small round play buttons at a ~40px touch target. */
+@media (pointer: coarse) {
+  .track-play-btn {
+    position: relative;
+  }
+
+  .track-play-btn::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
 .track-play-btn.btn-success {
   background-color: var(--hw-sage, #87A878);
   border-color: var(--hw-sage, #87A878);
@@ -740,6 +754,18 @@ audio {
 
 audio::-webkit-media-controls-panel {
   background: rgba(135, 168, 120, 0.1);
+}
+
+.search-result-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.75rem;
+  background: var(--hw-gradient-soft);
+}
+
+.search-result-header .search-result-btn {
+  flex: 1 1 0;
 }
 
 /* Search result titles must shrink to leave room for the length badge. */

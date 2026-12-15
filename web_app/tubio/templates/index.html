@@ -141,6 +141,7 @@
                             <ul id="search-suggestions" class="tubio-suggestions" role="listbox" hidden></ul>
                         </div>
                     </form>
+                    <div id="search-played" class="search-played mb-4" aria-live="polite">{{ search_panel_html|safe }}</div>
                     <div id="search-results"></div>
                 </div>
             </div>
@@ -189,7 +190,8 @@
      data-muted-storage-key="{{ tubio_player.muted_storage_key }}">
     <!-- Single persistent audio element; lives outside #playlists so playlist
          re-renders (e.g. after a download) never destroy the playing stream. -->
-    <audio id="tubio-audio" hidden preload="none"></audio>
+    <audio id="tubio-audio" hidden preload="none"
+           data-unlock-src="{{ url_for('.static', filename='silence.wav') }}"></audio>
     <div class="trackbar-info">
         <div class="trackbar-thumb-wrap">
             <img class="trackbar-thumb" id="trackbar-thumb" alt="" hidden>

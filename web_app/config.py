@@ -147,9 +147,14 @@ class TubioConfig:
     surprise_grow_batch_size: int = 1
     surprise_playlist_name: str = "Surprise Playlist"
     surprise_playlist_storage_key: str = "__surprise_playlist__"
-    surprise_playlist_inactivity_ttl_s: int = 3600
     surprise_crc_collision_attempts: int = 100
-    surprise_media_rate_limit: str = "30 per minute"
+    search_playlist_name: str = "Played from search"
+    search_playlist_storage_key: str = "__search_playlist__"
+    search_playlist_max_tracks: int = 20
+    youtube_video_id_pattern: str = r"[A-Za-z0-9_-]{11}"
+    # Shared by every temporary playlist (Discover and Played from search).
+    temporary_playlist_inactivity_ttl_s: int = 3600
+    temporary_media_rate_limit: str = "30 per minute"
     playlist_create_rate_limit: str = "10 per minute"
     playlist_move_rate_limit: str = "20 per minute"
     playlist_delete_rate_limit: str = "10 per minute"

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from web_app.config import ConfigManager
 from web_app.redis_client import get_redis
 from web_app.tubio.audio_downloader import AudioDownloader
 from web_app.tubio.data_interface import (
@@ -13,8 +14,10 @@ from web_app.tubio.data_interface import (
     Metadata,
     Playlist,
 )
-from web_app.tubio.routes.surprise import reserve_audio_metadata
+from web_app.tubio.routes.temporary import reserve_audio_metadata
 from web_app.users import User
+
+SURPRISE_KEY = ConfigManager().tubio.surprise_playlist_storage_key
 
 
 @pytest.fixture(autouse=True)
@@ -67,12 +70,12 @@ class TestPlaylistModel:
         metadata = Metadata()
         user = metadata.get_user("alice")
         user.get_playlist("Favourites").audio_crcs = [101]
-        user.set_surprise_playlist(_surprise(202))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(202))
 
         assert [playlist.name for playlist in user.get_playlists()] == [
             "Favourites"
         ]
-        assert user.get_surprise_playlist().audio_crcs == [202]
+        assert user.get_temporary_playlist(SURPRISE_KEY).audio_crcs == [202]
 
     def test_reservation_creates_uncached_audio_metadata(self):
         metadata = Metadata()
@@ -122,9 +125,10 @@ class TestSurpriseCleanup:
         })
         user = metadata.get_user("alice")
         user.get_playlist("Favourites").audio_crcs = [101]
-        user.set_surprise_playlist(_surprise(202, last_active=now))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(202, last_active=now))
         expired_user = metadata.get_user("bob")
-        expired_user.set_surprise_playlist(
+        expired_user.set_temporary_playlist(
+            SURPRISE_KEY,
             _surprise(303, last_active=now - timedelta(hours=2))
         )
         data._save_model(data.app_metadata_file, metadata)
@@ -137,8 +141,8 @@ class TestSurpriseCleanup:
         data.cleanup_unused_resources(now=now)
 
         cleaned = data.get_metadata()
-        assert cleaned.get_user("alice").get_surprise_playlist() is not None
-        assert cleaned.get_user("bob").get_surprise_playlist() is None
+        assert cleaned.get_user("alice").get_temporary_playlist(SURPRISE_KEY) is not None
+        assert cleaned.get_user("bob").get_temporary_playlist(SURPRISE_KEY) is None
         assert set(cleaned.audios) == {101, 202}
         assert not (data.app_audio_dir / "303.m4a").exists()
         assert not (data.app_thumbnails_dir / "303.jpg").exists()
@@ -160,7 +164,7 @@ class TestSurpriseCleanup:
         })
         user = metadata.get_user("alice")
         user.get_playlist("Favourites").audio_crcs = [101]
-        user.set_surprise_playlist(_surprise(202))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(202))
         data._save_model(data.app_metadata_file, metadata)
 
         backup_dir = data.generate_backup_dir()
@@ -171,7 +175,7 @@ class TestSurpriseCleanup:
         data.app_metadata_file.write_bytes(sealed)
         backed_up = data.get_metadata()
         assert set(backed_up.audios) == {101}
-        assert backed_up.get_user("alice").get_surprise_playlist() is None
+        assert backed_up.get_user("alice").get_temporary_playlist(SURPRISE_KEY) is None
 
 class TestLazyCache:
     @patch.object(AudioDownloader, "download_thumbnail")
@@ -262,7 +266,7 @@ class TestSurpriseRoutes:
         assert html.index("player.js?v=") < html.index("script.js?v=")
         assert "style.css?v=" in html
 
-    def test_regular_and_surprise_share_one_track_component(self, app):
+    def test_every_playlist_kind_shares_one_track_component(self, app):
         from flask import render_template
 
         track = {
@@ -287,8 +291,13 @@ class TestSurpriseRoutes:
                 playlist_name="Surprise Playlist",
                 playlist_data=[track],
             )
+            search = render_template(
+                "search_playlist.html",
+                playlist_name="Played from search",
+                playlist_data=[track],
+            )
 
-        for html in (regular, surprise):
+        for html in (regular, surprise, search):
             assert "playlist-track-expand" in html
             assert "playlist-track-select-slot" in html
             assert "playlist-track-details" in html
@@ -297,6 +306,10 @@ class TestSurpriseRoutes:
             assert 'data-tubio-action="suggest-more"' in html
         assert 'data-tubio-action="favourite-surprise"' not in regular
         assert 'data-tubio-action="favourite-surprise"' in surprise
+        assert 'data-tubio-action="favourite-search"' in search
+        assert 'data-tubio-action="toggle-search-track"' in search
+        assert "btn-play-all" not in search
+        assert "playlist-delete-form" not in search
         assert "Converts on play" not in surprise
         assert "Downloads on play" not in surprise
 
@@ -317,7 +330,7 @@ class TestSurpriseRoutes:
             ),
         })
         user = metadata.get_user(auth_mock.id)
-        user.set_surprise_playlist(_surprise(101))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(101))
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
@@ -339,14 +352,14 @@ class TestSurpriseRoutes:
         old_time = datetime.now(timezone.utc) - timedelta(minutes=30)
         metadata = Metadata()
         user = metadata.get_user(auth_mock.id)
-        user.set_surprise_playlist(_surprise(101, last_active=old_time))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(101, last_active=old_time))
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
                 session["_user_id"] = auth_mock.id
             active_response = client.get("/tubio/surprise")
-            user.get_surprise_playlist().last_active = (
+            user.get_temporary_playlist(SURPRISE_KEY).last_active = (
                 datetime.now(timezone.utc) - timedelta(hours=2)
             )
             expired_response = client.get("/tubio/surprise")
@@ -367,7 +380,7 @@ class TestSurpriseRoutes:
         )
         metadata = Metadata(audios={101: audio})
         user = metadata.get_user(auth_mock.id)
-        user.set_surprise_playlist(_surprise(101, last_active=old_time))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(101, last_active=old_time))
         data = _mock_data_interface(metadata, tmp_path)
 
         with patch("web_app.tubio.routes.media.DataInterface", return_value=data):
@@ -380,7 +393,7 @@ class TestSurpriseRoutes:
 
         assert response.status_code == 200
         cache_youtube_audio.assert_called_once_with(audio)
-        assert user.get_surprise_playlist().last_active > old_time
+        assert user.get_temporary_playlist(SURPRISE_KEY).last_active > old_time
 
     @patch("web_app.tubio.routes.surprise.AudioDownloader.download_audio_file")
     @patch("web_app.tubio.routes.surprise.AudioDownloader.get_mix_related")
@@ -414,7 +427,7 @@ class TestSurpriseRoutes:
         assert "playlist" not in payload
         assert payload["last_active"] is not None
         assert all(not audio.is_cached for audio in metadata.audios.values())
-        assert metadata.get_user(auth_mock.id).get_surprise_playlist() is not None
+        assert metadata.get_user(auth_mock.id).get_temporary_playlist(SURPRISE_KEY) is not None
         data.cleanup_unused_resources.assert_called_once()
         download_audio.assert_not_called()
 
@@ -453,7 +466,7 @@ class TestSurpriseRoutes:
         })
         user = metadata.get_user(auth_mock.id)
         user.get_playlist().audio_crcs = [202]
-        user.set_surprise_playlist(_surprise(101))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(101))
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
@@ -528,7 +541,7 @@ class TestSurpriseRoutes:
         })
         user = metadata.get_user(auth_mock.id)
         user.get_playlist().audio_crcs = [101]
-        user.set_surprise_playlist(_surprise(202))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(202))
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
@@ -541,7 +554,7 @@ class TestSurpriseRoutes:
             )
 
         assert response.status_code == 422
-        assert user.get_surprise_playlist().audio_crcs == [202]
+        assert user.get_temporary_playlist(SURPRISE_KEY).audio_crcs == [202]
 
     @pytest.mark.parametrize(
         ("seed_crc", "expected_status"),
@@ -583,7 +596,8 @@ class TestSurpriseRoutes:
                 yt_video_id="expiredvideo",
             ),
         })
-        metadata.get_user(auth_mock.id).set_surprise_playlist(
+        metadata.get_user(auth_mock.id).set_temporary_playlist(
+            SURPRISE_KEY,
             _surprise(
                 101,
                 last_active=datetime.now(timezone.utc) - timedelta(hours=2),
@@ -621,7 +635,7 @@ class TestSurpriseRoutes:
             ),
         })
         user = metadata.get_user(auth_mock.id)
-        user.set_surprise_playlist(_surprise(101))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(101))
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
@@ -633,7 +647,7 @@ class TestSurpriseRoutes:
             )
 
         assert response.status_code == 200
-        assert len(user.get_surprise_playlist().audio_crcs) == 2
+        assert len(user.get_temporary_playlist(SURPRISE_KEY).audio_crcs) == 2
         assert response.get_json()["playlist"]["audio_crcs"][0] == 101
 
     @patch("web_app.tubio.routes.surprise.AudioDownloader.get_mix_related", return_value=[])
@@ -645,7 +659,7 @@ class TestSurpriseRoutes:
         user = metadata.get_user(auth_mock.id)
         old_time = datetime.now(timezone.utc) - timedelta(minutes=30)
         existing = _surprise(101, last_active=old_time)
-        user.set_surprise_playlist(existing)
+        user.set_temporary_playlist(SURPRISE_KEY, existing)
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
@@ -658,8 +672,8 @@ class TestSurpriseRoutes:
 
         assert response.status_code == 200
         assert response.get_json()["exhausted"] is True
-        assert user.get_surprise_playlist().audio_crcs == [101]
-        assert user.get_surprise_playlist().last_active > old_time
+        assert user.get_temporary_playlist(SURPRISE_KEY).audio_crcs == [101]
+        assert user.get_temporary_playlist(SURPRISE_KEY).last_active > old_time
         data.cleanup_unused_resources.assert_called_once()
 
     @patch("web_app.tubio.routes.surprise.AudioDownloader.get_mix_related")
@@ -680,7 +694,7 @@ class TestSurpriseRoutes:
             ),
         })
         user = metadata.get_user(auth_mock.id)
-        user.set_surprise_playlist(_surprise(101))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(101))
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
@@ -702,7 +716,7 @@ class TestSurpriseRoutes:
             202: AudioMetadata(crc=202, title="Second"),
         })
         user = metadata.get_user(auth_mock.id)
-        user.set_surprise_playlist(_surprise(101, 202))
+        user.set_temporary_playlist(SURPRISE_KEY, _surprise(101, 202))
         data = _mock_data_interface(metadata)
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
@@ -715,7 +729,7 @@ class TestSurpriseRoutes:
             )
 
         assert response.status_code == 200
-        assert user.get_surprise_playlist() is None
+        assert user.get_temporary_playlist(SURPRISE_KEY) is None
         saved = user.playlists["Saved Mix"]
         assert saved.last_active is None
         assert saved.audio_crcs == [202, 101]

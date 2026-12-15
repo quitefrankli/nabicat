@@ -13,7 +13,16 @@
 <div class="accordion" id="search-results-accordion">
     {% for video in results %}
     <article class="accordion-item mb-3 border-0 shadow-sm">
-        <h2 class="accordion-header">
+        <h2 class="accordion-header search-result-header">
+            <button type="button"
+                    class="btn btn-sm btn-outline-primary track-play-btn search-result-play"
+                    data-tubio-action="play-search-result"
+                    data-video-id="{{ video.video_id }}"
+                    data-title="{{ video.title }}"
+                    title="Play without adding to Favourites"
+                    aria-label="Play {{ video.title }}">
+                <i class="bi bi-play-fill"></i>
+            </button>
             <button class="accordion-button collapsed bg-gradient text-primary fw-semibold search-result-btn"
                     type="button"
                     data-bs-toggle="collapse"

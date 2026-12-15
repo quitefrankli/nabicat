@@ -72,15 +72,26 @@
         return audio?.dataset.crc === String(crc) ? audio : null;
     }
 
+    // Audio that isn't saved on the device gets a query string, which the
+    // service worker leaves to the network. Otherwise the worker would proxy
+    // the whole stream through its script, which iOS throttles while locked.
+    function playbackSource(item) {
+        const source = item.dataset.audioSrc;
+        return Tubio.offline?.isSaved(item) ? source : `${source}?stream=1`;
+    }
+
     function loadTrack(reference, { force = false } = {}) {
         const audio = audioElement();
         const item = resolveTrackItem(reference);
         if (!audio || !item) return null;
 
         const crc = String(item.dataset.audioCrc);
+        // Either source of the same track counts as loaded, so a track saved
+        // while it plays keeps its position on resume.
+        const loadedSource = (audio.getAttribute('src') || '').split('?')[0];
         const sourceChanged = force
             || audio.dataset.crc !== crc
-            || audio.getAttribute('src') !== item.dataset.audioSrc;
+            || loadedSource !== item.dataset.audioSrc;
         Object.assign(audio.dataset, {
             trackKey: item.dataset.trackKey,
             crc,
@@ -92,7 +103,7 @@
         audio._trimEnded = false;
         if (sourceChanged) {
             audio._metadataReady = false;
-            audio.src = item.dataset.audioSrc;
+            audio.src = playbackSource(item);
             applyVolume(audio);
         }
         return audio;
@@ -335,21 +346,71 @@
         return requestPlayback(item, loadedContext());
     }
 
+    // Pause or resume item if it is the committed track; null otherwise.
+    function toggleCommittedTrack(item) {
+        if (
+            playerState.current.key !== item.dataset.trackKey
+            || playerState.pending
+        ) {
+            return null;
+        }
+        const loaded = audioForCrc(item.dataset.audioCrc);
+        if (loaded && !loaded.paused) {
+            pausePlayback();
+            return Promise.resolve(true);
+        }
+        return resumePlayback();
+    }
+
     function toggleTrack(reference) {
         const item = resolveTrackItem(reference);
         if (!item) return Promise.resolve(false);
-        if (
-            playerState.current.key === item.dataset.trackKey
-            && !playerState.pending
-        ) {
-            const loaded = audioForCrc(item.dataset.audioCrc);
-            if (loaded && !loaded.paused) {
-                pausePlayback();
-                return Promise.resolve(true);
-            }
-            return resumePlayback();
+        return toggleCommittedTrack(item)
+            ?? startPlaylist(item.dataset.playlist, item.dataset.trackKey);
+    }
+
+    // iOS WebKit (Safari and Chrome) only lets a media element start playing
+    // from a user gesture until it has played once. Tracks that must be
+    // converted first start long after the tap, so play a silent clip during
+    // the tap to unlock the shared element for the deferred play().
+    function unlockAudio() {
+        const audio = audioElement();
+        if (!audio || audio._unlocked || !audio.dataset.unlockSrc) return;
+        audio._unlocked = true;
+        playerState.pending = null;
+        delete audio.dataset.trackKey;
+        delete audio.dataset.crc;
+        audio.src = audio.dataset.unlockSrc;
+        try {
+            Promise.resolve(audio.play()).catch(() => {
+                audio._unlocked = false;
+            });
+        } catch (_error) {
+            audio._unlocked = false;
         }
-        return startPlaylist(item.dataset.playlist, item.dataset.trackKey);
+    }
+
+    // Play one track on its own: no queue, so playback stops when it ends.
+    function playSingleTrack(item, { toggle = true } = {}) {
+        if (!item) return Promise.resolve(false);
+        const loaded = audioForCrc(item.dataset.audioCrc);
+        if (
+            !toggle
+            && loaded
+            && !loaded.paused
+            && playerState.current.key === item.dataset.trackKey
+        ) {
+            return Promise.resolve(true);
+        }
+        const toggled = toggleCommittedTrack(item);
+        if (toggled) return toggled;
+        exitSurpriseMode();
+        playerState.queue.active = false;
+        resetPlaylistButtons();
+        if (item.dataset.isCached === 'true') return requestPlayback(item);
+        return ensureCached(item).then(
+            cached => cached ? requestPlayback(item) : false
+        );
     }
 
     function shuffle(values) {
@@ -549,8 +610,9 @@
     }
 
     function prefetchTrack(item) {
-        const source = item?.dataset.audioSrc;
-        if (!source) return Promise.resolve(false);
+        if (!item?.dataset.audioSrc) return Promise.resolve(false);
+        // Warm the same URL the media element will load.
+        const source = playbackSource(item);
         if (playerState.prefetchedSources.has(source)) return Promise.resolve(true);
         if (playerState.prefetches.has(source)) {
             return playerState.prefetches.get(source);
@@ -714,27 +776,27 @@
         }
     }
 
-    async function ensureSurpriseCached(index) {
-        const item = surpriseItems()[index];
+    // Convert item on the server if needed, showing progress on its button.
+    async function ensureCached(item, setStatus = () => {}) {
         if (!item) return false;
-        const needsDownload = item.dataset.isCached !== 'true';
+        if (item.dataset.isCached === 'true') return true;
+        // Still inside the tap here: the first await below ends it.
+        unlockAudio();
         const button = item.querySelector('.track-play-btn');
         const original = button?.innerHTML || '';
-        if (button && needsDownload) {
+        if (button) {
             button.disabled = true;
             button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>';
         }
-        if (needsDownload) {
-            setSurpriseStatus(`Converting “${item.dataset.title || 'track'}”…`);
-        }
+        setStatus(`Converting “${item.dataset.title || 'track'}”…`);
         try {
             return await convertTrack(item);
         } catch (error) {
             notify(error.message, 'error');
-            setSurpriseStatus(error.message);
+            setStatus(error.message);
             return false;
         } finally {
-            if (button && needsDownload) {
+            if (button) {
                 button.disabled = false;
                 button.innerHTML = original;
             }
@@ -776,7 +838,7 @@
         const item = surpriseItems()[index];
         if (!item) return Promise.resolve(false);
         if (item.dataset.isCached === 'true') return startSurpriseTrack(index);
-        return ensureSurpriseCached(index).then(
+        return ensureCached(item, setSurpriseStatus).then(
             cached => cached ? startSurpriseTrack(index) : false
         );
     }
@@ -954,6 +1016,64 @@
         }
     }
 
+    function searchPanel() {
+        return document.getElementById('search-played');
+    }
+
+    function renderSearchPanel(html) {
+        const container = searchPanel();
+        if (!container) return;
+        container.innerHTML = html || '';
+        ui().decorate?.(container);
+        reconcileDom();
+        Tubio.offline?.render();
+    }
+
+    async function playSearchResult(button) {
+        if (!button || button.disabled) return false;
+        // Unlock now: the track starts only after the request and conversion.
+        unlockAudio();
+        const original = button.innerHTML;
+        button.disabled = true;
+        button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>';
+        try {
+            const payload = await api().post('/tubio/search/play', {
+                video_id: button.dataset.videoId,
+                title: button.dataset.title,
+            });
+            renderSearchPanel(payload.playlist?.html);
+            const item = Array.from(
+                searchPanel()?.querySelectorAll('.playlist-track') || []
+            ).find(track => track.dataset.audioCrc === String(payload.crc));
+            return await playSingleTrack(item, { toggle: false });
+        } catch (error) {
+            notify(error.message, 'error');
+            return false;
+        } finally {
+            button.disabled = false;
+            button.innerHTML = original;
+        }
+    }
+
+    async function favouriteSearch(button) {
+        const item = button?.closest('.playlist-track');
+        if (!item) return false;
+        button.disabled = true;
+        try {
+            const payload = await api().post(
+                `/tubio/search/tracks/${encodeURIComponent(item.dataset.audioCrc)}/favourite`
+            );
+            renderSearchPanel(payload.playlist?.html);
+            if (payload.library_html) ui().replaceLibrary?.(payload.library_html);
+            notify('Added to Favourites', 'success');
+            return true;
+        } catch (error) {
+            button.disabled = false;
+            notify(error.message, 'error');
+            return false;
+        }
+    }
+
     async function saveSurprise() {
         if (!playerState.surprise.payload) return false;
         const name = window.prompt('Name this playlist:');
@@ -980,17 +1100,24 @@
 
     function handleEnded() {
         const audio = audioElement();
+        // The silent unlock clip has no track; its end must not advance a queue.
+        if (!audio?.dataset.trackKey) return;
         setCommittedUi(false);
-        updateMediaPlaybackState('paused');
-        if (playerState.loop === 'single' && audio) {
+        // Report "paused" only when nothing follows: on iOS a paused session
+        // between tracks can end background playback before the next starts.
+        if (playerState.loop === 'single') {
             const item = loadedTrackItem();
             if (item) requestPlayback(item, loadedContext(), { restart: true });
             return;
         }
         if (playerState.surprise.mode) {
-            playNextSurprise();
+            playNextSurprise().then(started => {
+                if (!started) updateMediaPlaybackState('paused');
+            });
         } else if (playerState.queue.active) {
             playQueueEntry(playerState.queue.index + 1);
+        } else {
+            updateMediaPlaybackState('paused');
         }
     }
 
@@ -1367,8 +1494,14 @@
         const setHandler = (action, handler) => {
             try { navigator.mediaSession.setActionHandler(action, handler); } catch (_error) {}
         };
-        setHandler('play', resumePlayback);
-        setHandler('pause', pausePlayback);
+        // Chrome, Firefox and Edge on iOS run pages in an embedded WebKit view,
+        // where page script may not run from the lock screen. Without our
+        // handlers, WebKit plays and pauses the media element itself; the
+        // element's play and pause events then update the page.
+        if (!/\b(CriOS|FxiOS|EdgiOS)\//.test(navigator.userAgent)) {
+            setHandler('play', resumePlayback);
+            setHandler('pause', pausePlayback);
+        }
         setHandler('nexttrack', nextTrack);
         setHandler('previoustrack', previousTrack);
         setHandler('seekto', details => {
@@ -1398,7 +1531,10 @@
         }
         audio._tubioPlayerBound = true;
         audio.addEventListener('play', () => applyPlaybackStart(audio));
-        audio.addEventListener('playing', () => commitPlayback(audio));
+        audio.addEventListener('playing', () => {
+            audio._unlocked = true;
+            commitPlayback(audio);
+        });
         audio.addEventListener('pause', () => {
             setCommittedUi(false);
             updateMediaPlaybackState('paused');
@@ -1516,6 +1652,12 @@
                 const index = surpriseItems().indexOf(track);
                 return index >= 0 ? playSurpriseTrack(index) : false;
             }
+            case 'toggle-search-track':
+                return playSingleTrack(track);
+            case 'play-search-result':
+                return playSearchResult(element);
+            case 'favourite-search':
+                return favouriteSearch(element);
             case 'toggle-surprise-playlist':
                 return playerState.surprise.mode ? togglePlayPause() : playSurpriseTrack(0);
             case 'toggle-shuffle':
