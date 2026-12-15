@@ -6,7 +6,7 @@ from typing import * # type: ignore
 from flask import request, Blueprint
 from datetime import datetime
 
-from web_app.auth import limiter, from_req, cur_user
+from web_app.auth import from_req, cur_user
 from web_app.todoist.data_interface import DataInterface, GoalState, Goal, Goals
 from web_app.logging_utils import log_event
 
@@ -89,7 +89,6 @@ def delete_goal_in_tree(tld: Goals, goal_id: int, keep_children: bool) -> None:
     delete_descendants(goal_id)
 
 @goals.route('/new', methods=["POST"])
-@limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def new_goal():
     name = from_req('name')
     if not name:
@@ -121,7 +120,6 @@ def new_goal():
     return _default_redirect()
 
 @goals.route('/fail', methods=["POST"])
-@limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def fail_goal():
     req_data = request.args
 
@@ -133,7 +131,6 @@ def fail_goal():
     return _default_redirect()
 
 @goals.route('/log', methods=["POST"])
-@limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def log_goal():
     goal_id = int(request.args['goal_id'])
 
@@ -148,7 +145,6 @@ def log_goal():
     return _default_redirect()
 
 @goals.route('/toggle_state', methods=['POST'])
-@limiter.limit("2/second", key_func=lambda: flask_login.current_user.id)
 def toggle_goal_state():
     req_data = request.get_json()
 
@@ -173,7 +169,6 @@ def toggle_goal_state():
     return flask.jsonify(success=True)
 
 @goals.route('/reparent', methods=['POST'])
-@limiter.limit("2/second", key_func=lambda: flask_login.current_user.id)
 def reparent_goal():
     req_data = request.get_json(silent=True) or {}
 
@@ -210,7 +205,6 @@ def reparent_goal():
     return flask.jsonify(success=True, changed=changed)
 
 @goals.route('/edit', methods=["POST"])
-@limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def edit_goal():
     name = from_req('name')
     if not name:
@@ -230,7 +224,6 @@ def edit_goal():
     return _default_redirect()
 
 @goals.route('/delete', methods=["POST"])
-@limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def delete_goal():
     req_data = request.args
 

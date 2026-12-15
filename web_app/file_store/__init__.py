@@ -111,8 +111,7 @@ def index():
 
 @file_store_api.route('/upload', methods=['POST'])
 @limiter.limit(
-    "10/second",
-    key_func=lambda: flask_login.current_user.id,
+    lambda: ConfigManager().file_store.upload_rate_limit,
     exempt_when=lambda: flask_login.current_user.has_elevated_access(),
 )
 def upload_file():
@@ -315,7 +314,7 @@ def download_folder(folder_path: str):
 
 
 @file_store_api.route('/thumbnail/<path:filename>')
-@limiter.limit("30/second", key_func=lambda: flask_login.current_user.id)
+@limiter.limit(lambda: ConfigManager().file_store.thumbnail_rate_limit)
 def thumbnail(filename: str):
     """Serve a thumbnail for an image file."""
     thumbnail = DataInterface().get_thumbnail_for_file(filename, cur_user())

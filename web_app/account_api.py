@@ -8,6 +8,7 @@ from flask import request, Blueprint, render_template
 
 from web_app.data_interface import DataInterface
 from web_app.auth import from_req, limiter
+from web_app.config import ConfigManager
 from web_app.data_registry import get_all_data_interfaces
 from web_app.encryption import client as encryption_client
 from web_app.encryption.errors import EncryptedDataLocked
@@ -30,7 +31,7 @@ def get_default_redirect():
     return flask.redirect(flask.url_for('.login'))
 
 @account_api.route('/login', methods=["GET", "POST"])
-@limiter.limit("2/second")
+@limiter.limit(lambda: ConfigManager().rate_limits.login, methods=["POST"])
 def login():
     next_url = request.args.get('next') or request.form.get('next')
     if request.method == "GET":
@@ -86,7 +87,7 @@ def revoke_oauth():
 
 @account_api.route('/delete', methods=["GET", "POST"])
 @flask_login.login_required
-@limiter.limit("2/second", key_func=lambda: flask_login.current_user.id)
+@limiter.limit(lambda: ConfigManager().rate_limits.account_delete, methods=["POST"])
 def delete_account():
     if request.method == "GET":
         return render_template('account_delete.html')
@@ -184,7 +185,7 @@ def delete_account():
     return flask.redirect(flask.url_for('home'))
 
 @account_api.route('/register', methods=["POST"])
-@limiter.limit("1/second")
+@limiter.limit(lambda: ConfigManager().rate_limits.register)
 def register():
     username = from_req('username')
     password = from_req('password')

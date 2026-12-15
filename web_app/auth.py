@@ -67,10 +67,18 @@ def unauthorized_handler():
     return flask.redirect(flask.url_for('account_api.login', 
                                         next=flask.request.path))
 
+def rate_limit_key() -> str:
+    """Count each logged-in user on their own, so people sharing an IP do not
+    share limits, and anonymous requests per IP."""
+    user = flask_login.current_user
+    if user.is_authenticated:
+        return f"user:{user.id}"
+    return f"ip:{get_remote_address()}"
+
+
 limiter = Limiter(
-    get_remote_address,
-    default_limits=["3 per second"],
-    strategy="fixed-window",
+    rate_limit_key,
+    default_limits=[lambda: ConfigManager().rate_limits.default],
 )
 
 
@@ -78,6 +86,7 @@ def init_auth(app) -> None:
     """Attach authentication and rate limiting extensions to a Flask app."""
     login_manager.init_app(app)
     app.config.setdefault("RATELIMIT_STORAGE_URI", ConfigManager().redis_url)
+    app.config.setdefault("RATELIMIT_STRATEGY", ConfigManager().rate_limits.strategy)
     limiter.init_app(app)
 
 def from_req(key: str) -> str:

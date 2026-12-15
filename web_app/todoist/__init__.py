@@ -1,5 +1,4 @@
 import flask
-import flask_login
 import logging
 
 from flask import render_template, Blueprint, request, jsonify
@@ -7,7 +6,7 @@ from typing import * # type: ignore
 from datetime import datetime, date
 
 from web_app.config import ConfigManager
-from web_app.auth import limiter, cur_user
+from web_app.auth import cur_user
 from web_app.blueprint_registration import require_login_blueprint
 from web_app.users import User
 from web_app.todoist.data_interface import DataInterface, GoalState, Goal
@@ -104,7 +103,6 @@ def _completed_goals_to_blocks(goals: List[Goal]) -> List[Tuple[str, List[Goal]]
     return goal_blocks
 
 @todoist_api.route('/')
-@limiter.limit("2/second")
 def summary_goals():
     goals, all_goals = _get_filtered_summary_goals(cur_user())
     paginated_goals = goals[:PAGE_SIZE]
@@ -115,7 +113,6 @@ def summary_goals():
                            has_more=len(goals) > PAGE_SIZE)
 
 @todoist_api.route('/completed_goals')
-@limiter.limit("2/second")
 def completed_goals():
     goals = _get_completed_goals(cur_user())
     paginated_goals = goals[:PAGE_SIZE]
@@ -125,7 +122,6 @@ def completed_goals():
                            has_more=len(goals) > PAGE_SIZE)
 
 @todoist_api.route('/api/summary_goals_page', methods=['GET'])
-@limiter.limit("2/second")
 def api_summary_goals_page():
     page = int(request.args.get('page', 0))
     goals, all_goals = _get_filtered_summary_goals(cur_user())
@@ -137,7 +133,6 @@ def api_summary_goals_page():
     return jsonify({'html': html, 'has_more': has_more})
 
 @todoist_api.route('/api/completed_goals_page', methods=['GET'])
-@limiter.limit("2/second")
 def api_completed_goals_page():
     page = int(request.args.get('page', 0))
     goals = _get_completed_goals(cur_user())
@@ -149,7 +144,6 @@ def api_completed_goals_page():
     return jsonify({'html': html, 'has_more': has_more})
 
 @todoist_api.route('/visualise/goal_velocity', methods=['GET'])
-@limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def visualise_goal_velocity():
     tld = DataInterface().load_goals(cur_user())
     goals = [goal for goal in tld.goals.values() if goal.state == GoalState.COMPLETED]

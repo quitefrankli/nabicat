@@ -13,6 +13,24 @@ load_dotenv(env_path)
 
 
 @dataclass
+class RateLimitConfig:
+    """Flask-Limiter limits. Each limit counts per route, per logged-in user, or
+    per IP for anonymous requests. Routes without their own limit get `default`:
+    generous enough for refreshes, restored tabs and quick clicks, while routes
+    that are expensive or check secrets get tight limits of their own."""
+
+    strategy: str = "moving-window"
+    default: str = "120 per minute"
+    login: str = "10 per minute"
+    register: str = "5 per hour"
+    account_delete: str = "5 per minute"
+    api_token: str = "5 per minute"
+    api_handshake: str = "10 per minute"
+    oauth_token: str = "10 per minute"
+    crossword_generate: str = "20 per hour"
+
+
+@dataclass
 class LLMConfig:
     # Which backend serves every completion (see web_app.llm). Set
     # LLM_PROVIDER in .env to switch without a code change.
@@ -163,6 +181,10 @@ class TubioConfig:
     audio_serve_rate_limit: str = "100 per second"
     resync_rate_limit: str = "5 per minute"
     client_log_rate_limit: str = "30 per minute"
+    # Each of these reaches YouTube or Google from the server.
+    search_rate_limit: str = "30 per minute"
+    suggest_rate_limit: str = "60 per minute"
+    download_rate_limit: str = "10 per minute"
     client_log_max_length: int = 2000
     client_log_scopes: tuple[str, ...] = (
         "discover-initialize",
@@ -297,6 +319,8 @@ class CrosswordsConfig:
 @dataclass
 class LoftConfig:
     quitefrankli_slug: str = "quitefrankli"
+    # A gallery page loads many assets at once.
+    asset_rate_limit: str = "20 per second"
     request_path_prefix: str = "/loft/"
     non_admin_quota_bytes: int = 50 * 1024 * 1024
     admin_quota_bytes: int = 10 * 1024 * 1024 * 1024
@@ -436,6 +460,9 @@ class FileStoreConfig:
     non_admin_quota_bytes: int = 30 * 1024 * 1024
     admin_quota_bytes: int = 10 * 1024 * 1024 * 1024
     upload_stream_chunk_bytes: int = 1024 * 1024
+    # The image grid requests many thumbnails at once; admins are exempt from the upload limit.
+    thumbnail_rate_limit: str = "30 per second"
+    upload_rate_limit: str = "10 per second"
     # Size of the random ID each stored blob gets; fits a signed 64-bit integer.
     blob_id_bits: int = 63
     folder_upload_max_entries: int = 10_000
@@ -547,7 +574,6 @@ class ConfigManager:
         self.api_jwt_issuer = "nabicat"
         self.api_jwt_audience = "nabicat-api"
         self.api_jwt_key_context = b"nabicat-api-jwt"
-        self.api_token_login_rate_limit = "5/minute"
         self.api_helper_config_path = Path.home() / ".config" / "nabicat" / "api-helper.json"
         self.api_helper_config_file_mode = 0o600
         self.api_helper_config_dir_mode = 0o700
@@ -776,6 +802,7 @@ class ConfigManager:
         self.llm = LLMConfig()
         self.tubio = TubioConfig(lambda: self.save_data_path)
         self.todoist = TodoistConfig()
+        self.rate_limits = RateLimitConfig()
         self.encryption = EncryptionConfig(lambda: self.save_data_path, lambda: self.debug_mode)
         self.gpt_actions = GPTActionsConfig()
         self.dev = DevConfig()

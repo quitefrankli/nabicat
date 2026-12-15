@@ -29,7 +29,7 @@ def test_nginx_gives_files_their_own_rate_limit_budget():
 
     assert "|webp|" in assets and "|mp4|" in assets
     assert "limit_req zone=assets burst=60 nodelay;" in assets
-    assert "limit_req zone=ratelimit burst=10 nodelay;" in pages
+    assert "limit_req zone=ratelimit burst=20 nodelay;" in pages
 
 
 def test_synchronous_app_requests_have_aligned_proxy_and_worker_timeouts():

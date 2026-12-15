@@ -2,6 +2,7 @@ import logging
 
 from flask import Blueprint, jsonify, render_template, request
 
+from web_app.auth import limiter
 from web_app.config import ConfigManager
 from web_app.crosswords.generator import build_crossword
 from web_app.crosswords.theme_check import require_real_word
@@ -43,6 +44,7 @@ def index():
 
 
 @crosswords_api.route('/api/new', methods=['POST'])
+@limiter.limit(lambda: ConfigManager().rate_limits.crossword_generate)
 def new_crossword():
     cfg = ConfigManager()
     payload = request.get_json(silent=True) or {}

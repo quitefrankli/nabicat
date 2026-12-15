@@ -54,6 +54,7 @@ def index():
 
 
 @tubio_api.route('/search', methods=['GET', 'POST'])
+@limiter.limit(lambda: ConfigManager().tubio.search_rate_limit)
 def search():
     if request.method != 'POST':
         return redirect(url_for('.index') + '#search')
@@ -234,6 +235,7 @@ def favourite_search_track(crc: int):
 
 
 @tubio_api.route('/suggest', methods=['POST'])
+@limiter.limit(lambda: ConfigManager().tubio.suggest_rate_limit)
 def suggest():
     query = request.form.get('youtube_query', '').strip()
     if len(query) < ConfigManager().tubio.autocomplete_min_query_len:

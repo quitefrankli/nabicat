@@ -183,3 +183,51 @@ class TestResponseHardening:
 
         # The body was read and the route ran: it rejects the missing audio file.
         assert response.status_code == 302
+
+
+class TestRateLimits:
+    @pytest.fixture
+    def limited_app(self, _isolated_runtime, unlocked_keyholder):
+        from web_app.app import create_app
+
+        return create_app({
+            'TESTING': True, 'SECRET_KEY': 'test-secret-key', 'SESSION_COOKIE_SECURE': False,
+            'WTF_CSRF_ENABLED': False, 'RATELIMIT_ENABLED': True, 'RATELIMIT_STORAGE_URI': 'memory://',
+        })
+
+    @staticmethod
+    def _logged_in(app, user):
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = user.id
+        return client
+
+    @pytest.fixture
+    def users(self, monkeypatch):
+        from web_app.auth import login_manager
+
+        users = {name: User.create(username=name, password='pass', folder=f'{name}-f') for name in ('alice', 'bob')}
+        monkeypatch.setattr(login_manager, '_user_callback', users.get)
+        return users
+
+    def test_quick_reloads_of_a_page_are_not_limited(self, limited_app, users):
+        client = self._logged_in(limited_app, users['alice'])
+        assert [client.get('/todoist/').status_code for _ in range(10)] == [200] * 10
+
+    def test_users_sharing_an_ip_have_their_own_limits(self, limited_app, users, monkeypatch):
+        from web_app.config import ConfigManager
+
+        monkeypatch.setattr(ConfigManager().rate_limits, 'default', '2 per minute')
+        alice, bob = (self._logged_in(limited_app, users[name]) for name in ('alice', 'bob'))
+        assert [alice.get('/todoist/').status_code for _ in range(3)] == [200, 200, 429]
+        assert bob.get('/todoist/').status_code == 200
+
+    def test_sensitive_routes_keep_tight_limits(self, limited_app):
+        from web_app.config import ConfigManager
+
+        allowed = int(ConfigManager().rate_limits.api_handshake.split()[0])
+        client = limited_app.test_client()
+        codes = [client.post('/api/handshake').status_code for _ in range(allowed + 1)]
+        assert codes[:-1] == [200] * allowed
+        assert codes[-1] == 429
+

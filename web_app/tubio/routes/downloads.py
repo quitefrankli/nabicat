@@ -5,7 +5,7 @@ import time
 from flask import Response, flash, redirect, render_template, request, url_for
 
 from web_app.config import ConfigManager
-from web_app.auth import cur_user, parse_request
+from web_app.auth import cur_user, limiter, parse_request
 from web_app.logging_utils import log_event
 from web_app.tubio import tubio_api
 from web_app.tubio.audio_downloader import (
@@ -33,6 +33,7 @@ def _library_response(message: str) -> dict:
 
 
 @tubio_api.route('/youtube_download', methods=['POST'])
+@limiter.limit(lambda: ConfigManager().tubio.download_rate_limit)
 def youtube_download():
     values = parse_request(require_login=False, require_admin=False)
     video_id = values.get('video_id')

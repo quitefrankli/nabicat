@@ -537,7 +537,7 @@ def upload_post():
 
 
 @loft_api.route('/<project>/<post>/<path:filename>')
-@limiter.limit("20/second")
+@limiter.limit(lambda: ConfigManager().loft.asset_rate_limit)
 def post_asset(project: str, post: str, filename: str):
     data_interface = DataInterface()
     if not data_interface.user_can_view(flask_login.current_user, project, post):

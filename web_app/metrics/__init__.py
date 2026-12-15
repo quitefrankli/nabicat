@@ -5,7 +5,7 @@ from flask import render_template, Blueprint
 from typing import * # type: ignore
 from datetime import datetime
 
-from web_app.auth import limiter, cur_user, from_req
+from web_app.auth import cur_user, from_req
 from web_app.blueprint_registration import register_app_name, require_login_blueprint
 from web_app.users import User as User
 from web_app.metrics.app_data import Metric, DataPoint
@@ -29,7 +29,6 @@ def get_default_redirect():
     return flask.redirect(flask.url_for('.get_metrics'))
 
 @metrics_api.route('/', methods=['GET'])
-@limiter.limit("2 per second")
 def get_metrics():
     tld = DataInterface().load_data(cur_user())
     metrics = list(tld.metrics.values())
@@ -41,7 +40,6 @@ def get_metrics():
     return render_template('metrics_page.html', metrics=metrics)
 
 @metrics_api.route('/new', methods=['POST'])
-@limiter.limit("2 per second")
 def new_metric():
     name = from_req('name')
     unit = from_req('units')
@@ -70,7 +68,6 @@ def new_metric():
     return get_default_redirect()
 
 @metrics_api.route('/delete', methods=['POST'])
-@limiter.limit("2 per second")
 def delete_metric():
     metric_id = int(from_req('metric_id'))
     with DataInterface().edit_data(cur_user()) as tld:
@@ -80,7 +77,6 @@ def delete_metric():
     return get_default_redirect()
 
 @metrics_api.route('/edit', methods=['POST'])
-@limiter.limit("2 per second")
 def edit_metric():
     metric_id = int(from_req('metric_id'))
     name = from_req('name')
@@ -110,7 +106,6 @@ def edit_metric():
     return get_default_redirect()
 
 @metrics_api.route('/log', methods=['POST'])
-@limiter.limit("2 per second")
 def log_metric():
     metric_id = int(from_req('metric_id'))
     try:
@@ -135,7 +130,6 @@ def log_metric():
     return get_default_redirect()
 
 @metrics_api.route('/visualise/<int:metric_id>', methods=['GET'])
-@limiter.limit("1 per second")
 def visualise_metric(metric_id: int):
     tld = DataInterface().load_data(cur_user())
     metric = tld.metrics[metric_id]

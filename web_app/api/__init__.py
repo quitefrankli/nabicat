@@ -124,7 +124,7 @@ def health():
 
 
 @api_api.route("/token", methods=["POST"])
-@limiter.limit(lambda: ConfigManager().api_token_login_rate_limit)
+@limiter.limit(lambda: ConfigManager().rate_limits.api_token)
 @_handle_api_error
 def api_token():
     body = parse_request(require_login=False, require_admin=False)
@@ -418,6 +418,7 @@ def api_upload_cookie():
 
 
 @api_api.route("/handshake", methods=["POST"])
+@limiter.limit(lambda: ConfigManager().rate_limits.api_handshake)
 def api_handshake():
     """
     Initiate ephemeral hybrid encryption handshake.

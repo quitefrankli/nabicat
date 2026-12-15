@@ -14,6 +14,7 @@ from flask import Blueprint, request
 from werkzeug.security import check_password_hash
 
 from web_app.extensions import csrf
+from web_app.auth import limiter
 from web_app.config import ConfigManager
 from web_app.data_interface import DataInterface
 from web_app.redis_client import get_redis
@@ -282,6 +283,7 @@ def _create_authorization_redirect(redirect_uri: str, state: str):
 
 
 @oauth_api.route("/token", methods=["POST"])
+@limiter.limit(lambda: ConfigManager().rate_limits.oauth_token)
 def token():
     grant_type = request.form.get("grant_type")
     if not _client_authenticated():
