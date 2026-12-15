@@ -248,8 +248,10 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         return content_file.read_text(encoding="utf-8")
 
     def get_asset_path(self, project: str, post: str, filename: str) -> Path | None:
-        asset_path = self._post_dir(project, post) / filename
-        if not asset_path.resolve().is_relative_to(self.projects_dir.resolve()):
+        post_dir = self._post_dir(project, post)
+        asset_path = post_dir / filename
+        # The route only checked visibility of this post, so the asset must stay inside it.
+        if not asset_path.resolve().is_relative_to(post_dir.resolve()):
             return None
         return asset_path
 

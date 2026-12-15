@@ -41,6 +41,25 @@ class TestCSRFProtection:
             assert sess['_user_id'] == user.id
 
 
+class TestFormUsernameGrantsNoAccess:
+    """Naming a user in a form field must never authenticate the request as them."""
+
+    @pytest.mark.parametrize('method, url', [
+        ('get', '/dev/'),
+        ('post', '/proxy/browse'),
+        ('get', '/metrics/'),
+    ])
+    @patch('web_app.auth.DataInterface')
+    def test_form_username_is_not_a_login(self, mock_di, client, method, url):
+        admin = User.create(username='admin', password='pass', folder='af', is_admin=True)
+        mock_di.return_value.load_users.return_value = {admin.id: admin}
+
+        response = getattr(client, method)(url, data={'username': 'admin'})
+
+        assert response.status_code == 302
+        assert '/account/login' in response.location
+
+
 class TestLoginCookiesAndRedirects:
     @pytest.fixture
     def login(self, client):

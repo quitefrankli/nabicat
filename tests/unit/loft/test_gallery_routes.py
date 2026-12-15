@@ -11,6 +11,7 @@ import json
 import web_app.auth as helpers
 import web_app.loft as loft_module
 from PIL import Image
+import pytest
 
 from .helpers import _make_post, _png_file_storage, _post_meta, _raw_post_archive
 
@@ -294,6 +295,18 @@ class TestRestrictedPostRoute:
 
         assert response.status_code == 200
         assert b"<h1>test</h1>" in response.data
+
+
+    @pytest.mark.parametrize("escape", ["%2e%2e/private", "%2e%2e/%2e%2e/ideas/private"])
+    def test_public_post_asset_path_cannot_reach_restricted_post(self, client, projects_dir, escape):
+        _make_post(projects_dir, "ideas", "public")
+        _make_post(projects_dir, "ideas", "private")
+        meta = json.loads((projects_dir.parent / "meta.json").read_text())
+        meta["projects"]["ideas"]["posts"]["private"]["visibility"] = "restricted"
+        (projects_dir.parent / "meta.json").write_text(json.dumps(meta))
+
+        assert client.get("/loft/ideas/public/index.html").status_code == 200
+        assert client.get(f"/loft/ideas/public/{escape}/index.html").status_code == 404
 
 
 class TestRawPostRoutes:

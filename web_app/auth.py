@@ -61,14 +61,6 @@ def user_loader(username: str) -> User | None:
     users = DataInterface().load_users()
     return users.get(username, None)
 
-@login_manager.request_loader
-def request_loader(request: flask.Request) -> User | None:
-    username = request.form.get('username')
-    if not username:
-        return None
-    existing_users = DataInterface().load_users()
-    return existing_users.get(username, None)
-
 @login_manager.unauthorized_handler
 def unauthorized_handler():
     flask.flash('Log in required', category='error')
