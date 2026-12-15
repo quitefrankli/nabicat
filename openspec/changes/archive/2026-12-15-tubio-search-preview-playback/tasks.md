@@ -18,9 +18,9 @@
 
 ## 4. Client playback
 
-- [ ] 4.1 Add `playSingleTrack(item)` and the `toggle-search-track` action to `player.js` (leave queue and Discover mode, convert with spinner if uncached, request playback, toggle pause/resume when already loaded); verify on the debug server that a panel song plays, pauses, resumes, stops at its end, and repeats with single-track loop
-- [ ] 4.2 Add the `play-search-result` and search favourite actions to `script.js` (post, replace `#search-played`, `reconcileDom`, play the returned row, show errors through `notify`); verify on the debug server that playing a search result fills the panel and plays the song, a failed fetch shows an error, and Favourite updates both the panel and the Playlists tab
-- [ ] 4.3 Check the Search tab at 375px width and on a touch device (iOS Safari if available) per `ui-platform-support`, including playback starting after a conversion; record the result
+- [x] 4.1 Add `playSingleTrack(item)` and the `toggle-search-track` action to `player.js` (leave queue and Discover mode, convert with spinner if uncached, request playback, toggle pause/resume when already loaded); verify on the debug server that a panel song plays, pauses, resumes, stops at its end, and repeats with single-track loop
+- [x] 4.2 Add the `play-search-result` and search favourite actions to `script.js` (post, replace `#search-played`, `reconcileDom`, play the returned row, show errors through `notify`); verify on the debug server that playing a search result fills the panel and plays the song, a failed fetch shows an error, and Favourite updates both the panel and the Playlists tab
+- [x] 4.3 Check the Search tab at 375px width and on a touch device (iOS Safari if available) per `ui-platform-support`, including playback starting after a conversion; result: confirmed working by the user on an iPhone in production on 2026-12-15
 
 ## 5. Documentation
 
