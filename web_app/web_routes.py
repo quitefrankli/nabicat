@@ -107,6 +107,8 @@ def after_request(response: Response) -> Response:
     request_id = getattr(g, "request_id", None)
     if request_id:
         response.headers[config.request_id_header] = request_id
+    for name, value in config.security_headers.items():
+        response.headers.setdefault(name, value)
 
     endpoint = request.endpoint or ""
     is_versioned_static = (

@@ -2,6 +2,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import flask_login
 from flask import Flask, Request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -30,28 +31,42 @@ class SetCookieNoStoreMiddleware:
 
 
 class NabicatRequest(Request):
-    """Apply route-specific request caps before Flask parses form data."""
+    """Cap every request body before Flask reads it: small by default, larger
+    only for the routes that accept uploads."""
 
     @property
     def max_content_length(self) -> int | None:
+        limit = _request_body_limit(self)
         configured_limit = super().max_content_length
-        config = ConfigManager()
-        loft = config.loft
-        if (
-            self.method == "POST"
-            and self.path.startswith(loft.request_path_prefix)
-        ):
-            if configured_limit is None:
-                return loft.gallery_request_max_bytes
-            return min(
-                configured_limit,
-                loft.gallery_request_max_bytes,
-            )
-        return configured_limit
+        return limit if configured_limit is None else min(configured_limit, limit)
 
     @max_content_length.setter
     def max_content_length(self, value: int | None) -> None:
         self._max_content_length = value
+
+
+def _request_body_limit(request: Request) -> int:
+    config = ConfigManager()
+    if request.method != "POST":
+        return config.request_max_bytes
+    if request.path.startswith(config.loft.request_path_prefix):
+        return config.loft.gallery_request_max_bytes
+    # Upload caps leave room for multipart or gzip framing; the quota check
+    # itself runs on the stored size once the upload is read.
+    if request.endpoint == "file_store.upload_file":
+        user = flask_login.current_user
+        quota = (
+            config.file_store.admin_quota_bytes
+            if user.is_authenticated and user.has_elevated_access()
+            else config.file_store.non_admin_quota_bytes
+        )
+        return quota + config.request_max_bytes
+    if request.endpoint == "api_api.api_push":
+        # Admin-only, and authenticated by token, so there is no session user here.
+        return config.file_store.admin_quota_bytes + config.request_max_bytes
+    if request.endpoint == "tubio.upload_audio":
+        return config.tubio.upload_max_bytes
+    return config.request_max_bytes
 
 
 def _load_static_version() -> str:

@@ -148,3 +148,38 @@ class TestEncryptedRequestDecompression:
             session_id, public_pem = generate_ephemeral_keypair()
             payload = self._encrypt(public_pem, b'{"name": "ok"}') | {'session_id': session_id}
             assert decode_decrypt_decompress(payload) == {'name': 'ok'}
+
+
+class TestResponseHardening:
+    def test_pages_carry_security_headers(self, client):
+        headers = client.get('/account/login').headers
+        assert headers['Strict-Transport-Security'].startswith('max-age=')
+        assert headers['X-Content-Type-Options'] == 'nosniff'
+        assert headers['X-Frame-Options'] == 'DENY'
+        assert "frame-ancestors 'none'" in headers['Content-Security-Policy']
+
+    @pytest.mark.parametrize('method, url', [
+        ('post', '/mcp'),
+        ('post', '/api/token'),
+        ('post', '/account/login'),
+    ])
+    def test_oversized_body_is_refused_before_it_is_read(self, client, method, url):
+        from web_app.config import ConfigManager
+
+        body = b'x' * (ConfigManager().request_max_bytes + 1)
+        response = getattr(client, method)(url, data=body, content_type='application/json')
+        assert response.status_code == 413
+
+    def test_upload_route_accepts_more_than_the_default_cap(self, client, auth_loader, unlocked_keyholder):
+        import io
+        from web_app.config import ConfigManager
+
+        user = auth_loader(User.create(username='uploader', password='pass', folder='uf'))
+        with client.session_transaction() as sess:
+            sess['_user_id'] = user.id
+        padding = io.BytesIO(b'x' * (ConfigManager().request_max_bytes + 1))
+
+        response = client.post('/tubio/upload', data={'other': (padding, 'pad.bin')})
+
+        # The body was read and the route ran: it rejects the missing audio file.
+        assert response.status_code == 302

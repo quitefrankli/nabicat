@@ -84,6 +84,7 @@ class TubioConfig:
     max_results: int = 10
     max_search_pages: int = 3
     max_video_length: timedelta = timedelta(minutes=10)
+    upload_max_bytes: int = 100 * 1024 * 1024
     direct_video_max_length: timedelta = timedelta(hours=1)
     admin_direct_video_max_length: timedelta = timedelta(hours=10)
     # Ordered fallback tiers for the YouTube results `sp` duration filter:
@@ -647,6 +648,16 @@ class ConfigManager:
             "thread=%(thread)d %(message)s"
         )
         self.request_id_header = "X-Request-ID"
+        # Sent on every response that does not set its own value. The CSP only
+        # blocks framing and plugins: a script-src policy would break the inline
+        # Plotly charts.
+        self.security_headers = {
+            "Strict-Transport-Security": "max-age=31536000",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+        }
         self.request_log_warning_status = 400
         self.request_log_error_status = 500
         # Apps whose URLs embed encrypted data (file names); their request
@@ -759,6 +770,9 @@ class ConfigManager:
         # Largest decompressed body accepted in an encrypted request; bounds
         # gzip bombs sent before the caller is authenticated.
         self.encrypted_request_max_bytes = 1024 * 1024
+        # Largest request body accepted by routes that take no uploads; upload
+        # routes get their own caps (see NabicatRequest in app.py).
+        self.request_max_bytes = 10 * 1024 * 1024
         self.llm = LLMConfig()
         self.tubio = TubioConfig(lambda: self.save_data_path)
         self.todoist = TodoistConfig()
