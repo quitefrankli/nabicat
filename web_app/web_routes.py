@@ -169,6 +169,8 @@ def home():
         'home.html',
         build_version=current_app.config["BUILD_VERSION"],
         build_version_is_tag=current_app.config["BUILD_VERSION_IS_TAG"],
+        # JHunt is optional until it's pinned; link it only when it's mounted.
+        jhunt_url=url_for("jhunt.inbox") if "jhunt" in current_app.blueprints else None,
     )
 
 

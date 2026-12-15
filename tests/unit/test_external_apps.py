@@ -95,3 +95,13 @@ def test_jhunt_writes_use_its_own_csrf_protection(app, auth_loader):
     # JHunt's header and no nabicat CSRF token: accepted.
     response = client.post("/jhunt/chat", json={"message": "hi"}, headers={"X-JHunt": "1"})
     assert response.status_code == 200, response.get_data(as_text=True)
+
+
+def test_home_links_jhunt_for_admins_only(client, auth_loader):
+    import pytest
+    pytest.importorskip("jhunt")
+
+    _login(client, auth_loader, admin=False)
+    assert 'href="/jhunt/"' not in client.get("/").get_data(as_text=True)
+    _login(client, auth_loader, admin=True)
+    assert 'href="/jhunt/"' in client.get("/").get_data(as_text=True)

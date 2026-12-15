@@ -716,6 +716,10 @@ h6 {
   background: linear-gradient(135deg, var(--hw-forest) 0%, #1b2a24 100%);
 }
 
+.app-icon-jhunt {
+  background: linear-gradient(135deg, #d9502b 0%, #8a2c14 100%);
+}
+
 .cache-info-card {
   display: none;
 }
