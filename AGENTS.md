@@ -4,8 +4,6 @@
   in design or code quality, stop before making that compromise, explain the
   trade-off, and ask the user for explicit approval.
 
-* Git commits: only commit code when explicitly told to. Commit messages must be descriptive; small changes can use a one-line message, but larger changes need multiple lines or a short paragraph explaining what changed and why.
-
 * Don't add any documentation files unless explicitly asked to.
 
 * DO NOT write superfluous tests (ie. constructors), prefer fewer but higher quality tests, the more end-2-end the better

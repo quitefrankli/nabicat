@@ -106,6 +106,7 @@ from web_app.app import create_app
 app = create_app({
     'RATELIMIT_ENABLED': False,
     'SESSION_COOKIE_SECURE': False,
+    'REMEMBER_COOKIE_SECURE': False,
     'SECRET_KEY': cfg.flask_secret_key,
 })
 server = make_server('127.0.0.1', int(os.environ['NABICAT_TEST_PORT']), app, threaded=True)

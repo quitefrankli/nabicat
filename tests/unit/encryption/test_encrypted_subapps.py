@@ -139,7 +139,7 @@ def test_locked_file_store_shows_locked_page_and_json_error_and_changes_nothing(
 
 def test_unencrypted_features_work_while_locked(client, user, keyholder):
     assert client.get("/api/health").status_code == 200
-    client.get("/account/logout")
+    client.post("/account/logout")
     assert client.get("/account/login", headers=PAGE).status_code == 200
 
 

@@ -69,7 +69,7 @@ def new_metric():
     log_event("metrics", "metric.created", metric_id=metric_id)
     return get_default_redirect()
 
-@metrics_api.route('/delete', methods=['GET'])
+@metrics_api.route('/delete', methods=['POST'])
 @limiter.limit("2 per second")
 def delete_metric():
     metric_id = int(from_req('metric_id'))

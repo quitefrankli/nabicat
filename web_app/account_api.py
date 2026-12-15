@@ -16,6 +16,16 @@ from web_app.logging_utils import log_event
 
 account_api = Blueprint('account_api', __name__, url_prefix='/account')
 
+def _is_local_path(url: str) -> bool:
+    """Whether url is a same-site path, so redirecting to it after login is no open redirect.
+
+    Browsers read a backslash as a slash and drop tabs and newlines, which would let a
+    path that passes the slash checks become a protocol-relative URL such as //evil.com.
+    """
+    if any(ch == '\\' or ord(ch) < 0x20 or ord(ch) == 0x7f for ch in url):
+        return False
+    return url.startswith('/') and not url.startswith('//')
+
 def get_default_redirect():
     return flask.redirect(flask.url_for('.login'))
 
@@ -38,8 +48,7 @@ def login():
             "account.login_succeeded",
             user=user,
         )
-        # Validate next_url to prevent open redirect vulnerabilities
-        if next_url and next_url.startswith('/') and not next_url.startswith('//'):
+        if next_url and _is_local_path(next_url):
             return flask.redirect(next_url)
         return flask.redirect(flask.url_for('home'))
     else:
@@ -53,7 +62,7 @@ def login():
         flask.flash('Invalid username or password', category='error')
         return get_default_redirect()
 
-@account_api.route('/logout')
+@account_api.route('/logout', methods=['POST'])
 @flask_login.login_required
 def logout():
     user_id = flask_login.current_user.id

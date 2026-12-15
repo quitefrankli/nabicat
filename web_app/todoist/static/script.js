@@ -321,17 +321,6 @@ document.addEventListener('submit', async event => {
 	}
 });
 
-document.addEventListener('click', async event => {
-	const link = event.target.closest('a[data-async-mutation]');
-	if (!link) return;
-	event.preventDefault();
-	try {
-		await refreshTodoistPage(link.href);
-	} catch (error) {
-		alert(error.message);
-	}
-});
-
 // Pagination. The number of extra pages loaded is tracked on #goals-container
 // so refreshTodoistPage can reload them after a mutation re-renders page 0.
 const LOAD_MORE_ENDPOINTS = {

@@ -128,9 +128,11 @@
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
                         <i class="bi bi-x-circle me-1"></i>Cancel
                     </button>
-                    <a href="{{ url_for('.delete_metric', metric_id=metric.id) }}" class="btn btn-danger" data-async-mutation>
-                        <i class="bi bi-trash me-1"></i>Delete Metric
-                    </a>
+                    <form action="{{ url_for('.delete_metric', metric_id=metric.id) }}" method="post" data-async-mutation>
+                        <button type="submit" class="btn btn-danger">
+                            <i class="bi bi-trash me-1"></i>Delete Metric
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>

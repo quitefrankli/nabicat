@@ -120,7 +120,7 @@ def new_goal():
     )
     return _default_redirect()
 
-@goals.route('/fail', methods=["GET"])
+@goals.route('/fail', methods=["POST"])
 @limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def fail_goal():
     req_data = request.args
@@ -229,7 +229,7 @@ def edit_goal():
     log_event("todoist", "todoist.goal_updated", goal_id=goal_id)
     return _default_redirect()
 
-@goals.route('/delete', methods=["GET"])
+@goals.route('/delete', methods=["POST"])
 @limiter.limit("1/second", key_func=lambda: flask_login.current_user.id)
 def delete_goal():
     req_data = request.args

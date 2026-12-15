@@ -35,14 +35,3 @@ document.addEventListener('submit', async event => {
 		alert(error.message);
 	}
 });
-
-document.addEventListener('click', async event => {
-	const link = event.target.closest('a[data-async-mutation]');
-	if (!link) return;
-	event.preventDefault();
-	try {
-		await refreshMetricsPage(link.href);
-	} catch (error) {
-		alert(error.message);
-	}
-});

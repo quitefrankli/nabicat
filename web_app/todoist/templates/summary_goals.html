@@ -159,20 +159,28 @@
                 {% endif %}
                 <div class="d-grid gap-2">
                     {% if goal.children %}
-                    <a href="{{ url_for('.goals.delete_goal', goal_id=goal.id) }}" class="btn btn-danger" data-async-mutation>
-                        <i class="bi bi-trash me-1"></i>Delete Goal and Subgoals
-                    </a>
-                    <a href="{{ url_for('.goals.delete_goal', goal_id=goal.id, keep_children=1) }}" class="btn btn-outline-danger" data-async-mutation>
-                        <i class="bi bi-trash me-1"></i>Delete Goal, Keep Subgoals
-                    </a>
+                    <form action="{{ url_for('.goals.delete_goal', goal_id=goal.id) }}" method="post" class="d-grid" data-async-mutation>
+                        <button type="submit" class="btn btn-danger">
+                            <i class="bi bi-trash me-1"></i>Delete Goal and Subgoals
+                        </button>
+                    </form>
+                    <form action="{{ url_for('.goals.delete_goal', goal_id=goal.id, keep_children=1) }}" method="post" class="d-grid" data-async-mutation>
+                        <button type="submit" class="btn btn-outline-danger">
+                            <i class="bi bi-trash me-1"></i>Delete Goal, Keep Subgoals
+                        </button>
+                    </form>
                     {% else %}
-                    <a href="{{ url_for('.goals.delete_goal', goal_id=goal.id) }}" class="btn btn-danger" data-async-mutation>
-                        <i class="bi bi-trash me-1"></i>Delete Goal Permanently
-                    </a>
+                    <form action="{{ url_for('.goals.delete_goal', goal_id=goal.id) }}" method="post" class="d-grid" data-async-mutation>
+                        <button type="submit" class="btn btn-danger">
+                            <i class="bi bi-trash me-1"></i>Delete Goal Permanently
+                        </button>
+                    </form>
                     {% endif %}
-                    <a href="{{ url_for('.goals.fail_goal', goal_id=goal.id) }}" class="btn btn-warning" data-async-mutation>
-                        <i class="bi bi-x-octagon me-1"></i>Mark as Failed
-                    </a>
+                    <form action="{{ url_for('.goals.fail_goal', goal_id=goal.id) }}" method="post" class="d-grid" data-async-mutation>
+                        <button type="submit" class="btn btn-warning">
+                            <i class="bi bi-x-octagon me-1"></i>Mark as Failed
+                        </button>
+                    </form>
                 </div>
             </div>
             <div class="modal-footer modal-footer-soft">

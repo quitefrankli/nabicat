@@ -23,6 +23,54 @@ class TestCSRFProtection:
         response = csrf_client.post('/metrics/new', data={'name': 'test', 'type': 'counter'})
         assert response.status_code == 400
 
+    @pytest.mark.parametrize('url', [
+        '/metrics/delete?metric_id=1',
+        '/todoist/goal/delete?goal_id=1',
+        '/todoist/goal/fail?goal_id=1',
+        '/account/logout',
+    ])
+    def test_state_changing_routes_need_post_with_csrf_token(self, csrf_client, auth_loader, url):
+        """A cross-site link or image can only send a GET, and a forged POST lacks the token."""
+        user = auth_loader(User.create(username='victim', password='pass', folder='vf'))
+        with csrf_client.session_transaction() as sess:
+            sess['_user_id'] = user.id
+
+        assert csrf_client.get(url).status_code == 405
+        assert csrf_client.post(url).status_code == 400
+        with csrf_client.session_transaction() as sess:
+            assert sess['_user_id'] == user.id
+
+
+class TestLoginCookiesAndRedirects:
+    @pytest.fixture
+    def login(self, client):
+        user = User.create(username='alice', password='pass', folder='af')
+        with patch('web_app.account_api.DataInterface') as mock_di:
+            mock_di.return_value.load_users.return_value = {user.id: user}
+            yield lambda next_url=None: client.post(
+                '/account/login',
+                data={'username': 'alice', 'password': 'pass'}
+                | ({'next': next_url} if next_url is not None else {}),
+            )
+
+    def test_remember_cookie_is_secure_httponly_and_lax(self, login):
+        cookies = login().headers.getlist('Set-Cookie')
+        remember = next(c for c in cookies if c.startswith('remember_token='))
+        assert 'Secure' in remember
+        assert 'HttpOnly' in remember
+        assert 'SameSite=Lax' in remember
+
+    @pytest.mark.parametrize('next_url', [
+        '//evil.com', '/\\evil.com', '/\t/evil.com', '/\n/evil.com', 'https://evil.com',
+    ])
+    def test_login_refuses_off_site_next(self, login, next_url):
+        response = login(next_url)
+        assert response.status_code == 302
+        assert response.location == '/'
+
+    def test_login_follows_local_next(self, login):
+        assert login('/metrics/?tab=1').location == '/metrics/?tab=1'
+
 
 class TestAPIAdminOnly:
     """API endpoints (push/pull/delete/list) should require admin"""

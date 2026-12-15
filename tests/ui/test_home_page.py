@@ -78,7 +78,7 @@ def test_navbar_present(logged_in_page):
 
 def test_logout_button_present(logged_in_page):
     """Test that logout button is present (or login if not logged in)."""
-    expect(logged_in_page.locator("a:has-text('Logout')")).to_be_visible()
+    expect(logged_in_page.locator("button:has-text('Logout')")).to_be_visible()
 
 
 def test_admin_only_apps_hidden_for_non_admin(page, test_server):

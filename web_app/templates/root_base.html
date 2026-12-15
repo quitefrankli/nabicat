@@ -100,10 +100,12 @@
               
               <!-- Login/Logout -->
               {% if current_user.is_authenticated %}
-                <a class="btn btn-outline-primary d-inline-flex align-items-center gap-2 nav-action-btn" href="/account/logout">
-                  <i class="bi bi-box-arrow-right"></i>
-                  <span>Logout</span>
-                </a>
+                <form action="/account/logout" method="post" class="d-inline-flex">
+                  <button type="submit" class="btn btn-outline-primary d-inline-flex align-items-center gap-2 nav-action-btn">
+                    <i class="bi bi-box-arrow-right"></i>
+                    <span>Logout</span>
+                  </button>
+                </form>
               {% else %}
                 <a class="btn btn-primary d-inline-flex align-items-center gap-2 nav-action-btn" href="/account/login">
                   <i class="bi bi-box-arrow-in-right"></i>

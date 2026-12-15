@@ -224,14 +224,14 @@ class CacheManager {
 // Global instance
 window.cacheManager = new CacheManager();
 
-document.addEventListener('click', (event) => {
-    const logoutLink = event.target.closest('a[href="/account/logout"]');
-    if (!logoutLink) return;
+document.addEventListener('submit', (event) => {
+    const logoutForm = event.target.closest('form[action="/account/logout"]');
+    if (!logoutForm) return;
 
     event.preventDefault();
     window.cacheManager.clearCache()
         .catch((error) => console.warn('[Cache] Logout cache clear failed:', error))
-        .finally(() => window.location.assign(logoutLink.href));
+        .finally(() => logoutForm.submit());
 });
 
 // Auto-initialize on page load
