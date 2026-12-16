@@ -541,7 +541,7 @@ class ConfigManager:
         self._initialized = True
         self.deno_version = "v2.3.3"
         self.metrics_chart_default_months = 3
-        self.metrics_plot_name_max_length = 50
+        self.metrics_subplot_name_max_length = 50
         self.metrics_note_max_length = 500
         self.debug_mode = False
         self.production_data_root = Path.home() / ".nabicat" / "data"

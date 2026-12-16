@@ -35,8 +35,6 @@ def get_metrics():
     metrics = list(tld.metrics.values())
     # Sort by last_modified (most recent first), similar to todoist
     metrics.sort(key=lambda x: x.last_modified.timestamp(), reverse=True)
-    for metric in metrics:
-        metric.data.sort(key=lambda x: x.date, reverse=True)
 
     return render_template('metrics_page.html', metrics=metrics, config=ConfigManager())
 
@@ -106,42 +104,98 @@ def edit_metric():
     log_event("metrics", "metric.updated", metric_id=metric_id)
     return get_default_redirect()
 
+class InvalidDataPoint(ValueError):
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _read_data_point_fields() -> Tuple[float, str, str]:
+    """Value, subplot and note shared by the log and edit-data-point forms."""
+    try:
+        value = float(from_req('value'))
+    except ValueError:
+        raise InvalidDataPoint("invalid_value", "Value must be a number")
+
+    subplot = flask.request.form.get('subplot', '').strip()
+    note = flask.request.form.get('note', '').strip()
+    config = ConfigManager()
+    if len(subplot) > config.metrics_subplot_name_max_length or len(note) > config.metrics_note_max_length:
+        raise InvalidDataPoint("text_too_long", "Subplot name or note is too long")
+    return value, subplot, note
+
+
+def _reject(event: str, reason: str, message: str, **fields: Any):
+    log_event("metrics", event, level=logging.WARNING, reason=reason, **fields)
+    flask.flash(message, category='error')
+    return get_default_redirect()
+
+
+def _find_data_point(metric: Metric, index: int, original_date: str) -> Optional[DataPoint]:
+    """The point at `index`, unless the data changed since the page was rendered."""
+    if 0 <= index < len(metric.data) and metric.data[index].date.isoformat() == original_date:
+        return metric.data[index]
+    return None
+
+
 @metrics_api.route('/log', methods=['POST'])
 def log_metric():
     metric_id = int(from_req('metric_id'))
     try:
-        value = float(from_req('value'))
-    except ValueError:
-        log_event(
-            "metrics",
-            "metric.log_rejected",
-            level=logging.WARNING,
-            metric_id=metric_id,
-            reason="invalid_value",
-        )
-        flask.flash('Value must be a number', category='error')
-        return get_default_redirect()
-
-    plot = flask.request.form.get('plot', '').strip()
-    note = flask.request.form.get('note', '').strip()
-    config = ConfigManager()
-    if len(plot) > config.metrics_plot_name_max_length or len(note) > config.metrics_note_max_length:
-        log_event(
-            "metrics",
-            "metric.log_rejected",
-            level=logging.WARNING,
-            metric_id=metric_id,
-            reason="text_too_long",
-        )
-        flask.flash('Plot name or note is too long', category='error')
-        return get_default_redirect()
+        value, subplot, note = _read_data_point_fields()
+    except InvalidDataPoint as e:
+        return _reject("metric.log_rejected", e.reason, str(e), metric_id=metric_id)
 
     with DataInterface().edit_data(cur_user()) as tld:
         metric = tld.metrics[metric_id]
-        metric.data.append(DataPoint(date=datetime.now(), value=value, plot=plot, note=note))
+        metric.data.append(DataPoint(date=datetime.now(), value=value, subplot=subplot, note=note))
         metric.last_modified = datetime.now()
 
-    log_event("metrics", "metric.logged", metric_id=metric_id, has_plot=bool(plot), has_note=bool(note))
+    log_event("metrics", "metric.logged", metric_id=metric_id, has_subplot=bool(subplot), has_note=bool(note))
+    return get_default_redirect()
+
+@metrics_api.route('/data/edit', methods=['POST'])
+def edit_data_point():
+    metric_id = int(from_req('metric_id'))
+    index = int(from_req('index'))
+    try:
+        value, subplot, note = _read_data_point_fields()
+        date = datetime.fromisoformat(from_req('date'))
+    except InvalidDataPoint as e:
+        return _reject("metric.data_point_update_rejected", e.reason, str(e), metric_id=metric_id, index=index)
+    except ValueError:
+        return _reject("metric.data_point_update_rejected", "invalid_date", "Date is not valid",
+                       metric_id=metric_id, index=index)
+
+    with DataInterface().edit_data(cur_user()) as tld:
+        metric = tld.metrics[metric_id]
+        point = _find_data_point(metric, index, from_req('original_date'))
+        if point:
+            point.value, point.date, point.subplot, point.note = value, date, subplot, note
+            metric.last_modified = datetime.now()
+
+    if not point:
+        return _reject("metric.data_point_update_rejected", "stale_data_point",
+                       "That data point changed; please try again", metric_id=metric_id, index=index)
+    log_event("metrics", "metric.data_point_updated", metric_id=metric_id, index=index)
+    return get_default_redirect()
+
+@metrics_api.route('/data/delete', methods=['POST'])
+def delete_data_point():
+    metric_id = int(from_req('metric_id'))
+    index = int(from_req('index'))
+
+    with DataInterface().edit_data(cur_user()) as tld:
+        metric = tld.metrics[metric_id]
+        point = _find_data_point(metric, index, from_req('original_date'))
+        if point:
+            metric.data.pop(index)
+            metric.last_modified = datetime.now()
+
+    if not point:
+        return _reject("metric.data_point_delete_rejected", "stale_data_point",
+                       "That data point changed; please try again", metric_id=metric_id, index=index)
+    log_event("metrics", "metric.data_point_deleted", metric_id=metric_id, index=index)
     return get_default_redirect()
 
 @metrics_api.route('/visualise/<int:metric_id>', methods=['GET'])

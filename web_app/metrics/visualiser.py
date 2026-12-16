@@ -13,15 +13,15 @@ def plot_metric(metric: Metric) -> str:
 
     data = sorted(metric.data, key=lambda point: point.date)
     fig = graph_objects.Figure()
-    for plot in dict.fromkeys(point.plot for point in data):
-        points = [point for point in data if point.plot == plot]
+    for subplot in dict.fromkeys(point.subplot for point in data):
+        points = [point for point in data if point.subplot == subplot]
         fig.add_trace(graph_objects.Scatter(
             x=[point.date for point in points],
             y=[point.value for point in points],
             text=[point.note for point in points],
             hovertemplate="%{x}<br>%{y}<br>%{text}<extra></extra>",
             mode='lines+markers',
-            name=plot or metric.name,
+            name=subplot or metric.name,
         ))
 
     end = Timestamp.now().normalize() + DateOffset(days=1)
