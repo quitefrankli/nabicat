@@ -168,68 +168,80 @@ class TestMetricsLastModified:
         assert metric.data[0].value == 75.5
 
 
-@patch('web_app.metrics.DataInterface')
-def test_log_to_multiple_subplots_with_notes_and_chart(mock_di_class, client, auth_mock):
-    metric = Metric(id=1, name='Blood Pressure', data=[], unit='mmHg')
-    metrics = Metrics(metrics={1: metric})
-    mock_di = mock_di_class.return_value
-    mock_di.edit_data = _mock_edit_data(metrics)
-    mock_di.load_data.return_value = metrics
+@pytest.fixture
+def real_metrics(client, auth_mock, unlocked_keyholder, test_user):
+    """Drive the routes against real, encrypted, isolated storage."""
+    from web_app.metrics.data_interface import DataInterface
 
     with client.session_transaction() as sess:
         sess['_user_id'] = auth_mock.id
-
-    client.post('/metrics/log', data={'metric_id': '1', 'value': '120', 'subplot': ' Systolic ', 'note': 'after run'})
-    client.post('/metrics/log', data={'metric_id': '1', 'value': '80', 'subplot': 'Diastolic'})
-    client.post('/metrics/log', data={'metric_id': '1', 'value': '90'})
-    rejected = client.post('/metrics/log', data={'metric_id': '1', 'value': '1', 'note': 'x' * 501})
-
-    assert rejected.status_code == 302
-    assert [(p.value, p.subplot, p.note) for p in metric.data] == [
-        (120.0, 'Systolic', 'after run'), (80.0, 'Diastolic', ''), (90.0, '', '')]
-    assert metric.subplot_names == ['Systolic', 'Diastolic']
-
-    page = client.get('/metrics/').data.decode()
-    assert 'after run' in page
-    assert '>Diastolic</option>' in page
-
-    chart = client.get('/metrics/visualise/1').data.decode()
-    for trace_name in ('"name":"Systolic"', '"name":"Diastolic"', '"name":"Blood Pressure"'):
-        assert trace_name in chart
-    assert '"showlegend":true' in chart
-    assert 'after run' in chart
+    client.post('/metrics/new', data={'name': 'Blood Pressure', 'units': 'mmHg', 'description': ''})
+    return lambda: DataInterface().load_data(test_user).metrics[0]
 
 
-@patch('web_app.metrics.DataInterface')
-def test_edit_and_delete_data_points(mock_di_class, client, auth_mock):
-    legacy = DataPoint.model_validate({'date': '2026-02-01T08:00:00', 'value': 70, 'plot': 'Morning'})
-    metric = Metric(id=1, name='Weight', unit='kg', data=[
-        legacy, DataPoint(date=datetime(2026, 2, 2, 8), value=71)])
-    metrics = Metrics(metrics={1: metric})
-    mock_di = mock_di_class.return_value
-    mock_di.edit_data = _mock_edit_data(metrics)
-    mock_di.load_data.return_value = metrics
+def _edit_subplots(client, rows, deleted=()):
+    return client.post('/metrics/edit?metric_id=0', data={
+        'name': 'Blood Pressure', 'units': 'mmHg', 'description': '',
+        'subplot_original': [original for original, _ in rows],
+        'subplot_name': [name for _, name in rows],
+        'subplot_delete': list(deleted)})
 
-    with client.session_transaction() as sess:
-        sess['_user_id'] = auth_mock.id
 
-    assert legacy.subplot == 'Morning'
+def test_subplots_are_managed_in_metric_edit_and_logged_to(client, real_metrics):
+    _edit_subplots(client, [('', 'Systolic'), ('', ' Diastolic ')])
+    assert real_metrics().subplots == ['Systolic', 'Diastolic']
+
+    log_form = client.get('/metrics/').data.decode()
+    assert '<option value="Systolic">Systolic</option>' in log_form
+    assert '(main)' not in log_form
+
+    client.post('/metrics/log', data={'metric_id': '0', 'value': '120', 'subplot': 'Systolic', 'note': 'after run'})
+    client.post('/metrics/log', data={'metric_id': '0', 'value': '80', 'subplot': 'Diastolic'})
+    client.post('/metrics/log', data={'metric_id': '0', 'value': '1', 'subplot': 'Pulse'})  # not defined
+    client.post('/metrics/log', data={'metric_id': '0', 'value': '1', 'note': 'x' * 501})
+    assert [(p.value, p.subplot, p.note) for p in real_metrics().data] == [
+        (120.0, 'Systolic', 'after run'), (80.0, 'Diastolic', '')]
+
+    chart = client.get('/metrics/visualise/0').data.decode()
+    assert '"name":"Systolic"' in chart and '"name":"Diastolic"' in chart and 'after run' in chart
+
+    # Rejected edits change nothing, not even the metric's other fields.
+    _edit_subplots(client, [('Systolic', 'Diastolic'), ('Diastolic', 'Diastolic')])
+    _edit_subplots(client, [('Systolic', 'Upper')])  # stale: Diastolic is missing
+    assert real_metrics().subplots == ['Systolic', 'Diastolic']
+
+    _edit_subplots(client, [('Systolic', 'Upper'), ('Diastolic', 'Diastolic'), ('', 'Pulse')], deleted=['Diastolic'])
+    metric = real_metrics()
+    assert metric.subplots == ['Upper', 'Pulse']
+    assert [(p.value, p.subplot) for p in metric.data] == [(120.0, 'Upper')]
+
+
+def test_edit_and_delete_data_points(client, real_metrics, test_user):
+    from web_app.metrics.data_interface import DataInterface
+
+    # Data saved before subplots were defined on metrics used the field name "plot".
+    with DataInterface().edit_data(test_user) as tld:
+        tld.metrics[0] = Metric.model_validate({'id': 0, 'name': 'Blood Pressure', 'unit': 'mmHg', 'data': [
+            {'date': '2026-02-01T08:00:00', 'value': 70, 'plot': 'Morning'},
+            {'date': '2026-02-02T08:00:00', 'value': 71}]})
+    assert real_metrics().subplots == ['Morning']
+
     page = client.get('/metrics/').data.decode()
     assert page.index('data-original-date="2026-02-02T08:00:00"') < page.index('data-original-date="2026-02-01T08:00:00"')
+    assert '(main)</option>' in page  # the edit dialog can keep a point on the main line
 
     client.post('/metrics/data/edit', data={
-        'metric_id': '1', 'index': '1', 'original_date': '2026-02-02T08:00:00',
-        'value': '72.5', 'date': '2026-01-30T07:15', 'subplot': 'Evening', 'note': 'fixed typo'})
-    assert metric.data[1] == DataPoint(
-        date=datetime(2026, 1, 30, 7, 15), value=72.5, subplot='Evening', note='fixed typo')
+        'metric_id': '0', 'index': '1', 'original_date': '2026-02-02T08:00:00',
+        'value': '72.5', 'date': '2026-01-30T07:15', 'subplot': 'Morning', 'note': 'fixed typo'})
+    assert real_metrics().data[1] == DataPoint(
+        date=datetime(2026, 1, 30, 7, 15), value=72.5, subplot='Morning', note='fixed typo')
 
     # A stale page (the point at index 0 no longer has the date it rendered with) changes nothing.
-    client.post('/metrics/data/delete', data={'metric_id': '1', 'index': '0', 'original_date': '2026-02-02T08:00:00'})
-    assert len(metric.data) == 2
+    client.post('/metrics/data/delete', data={'metric_id': '0', 'index': '0', 'original_date': '2026-02-02T08:00:00'})
+    assert len(real_metrics().data) == 2
 
-    client.post('/metrics/data/delete', data={'metric_id': '1', 'index': '0', 'original_date': '2026-02-01T08:00:00'})
-    assert [p.value for p in metric.data] == [72.5]
-    assert metric.model_dump()['data'][0]['subplot'] == 'Evening'
+    client.post('/metrics/data/delete', data={'metric_id': '0', 'index': '0', 'original_date': '2026-02-01T08:00:00'})
+    assert [p.value for p in real_metrics().data] == [72.5]
 
 
 def test_metrics_mutations_use_partial_page_updates():

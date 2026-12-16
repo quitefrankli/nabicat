@@ -223,3 +223,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* A subplot marked for deletion in the Edit Metric dialog. */
+.metric-subplot-delete:checked + .btn-outline-danger {
+  background: var(--hw-coral);
+  color: white;
+}

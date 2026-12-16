@@ -8,7 +8,7 @@ from datetime import datetime
 from web_app.auth import cur_user, from_req
 from web_app.blueprint_registration import register_app_name, require_login_blueprint
 from web_app.users import User as User
-from web_app.metrics.app_data import Metric, DataPoint
+from web_app.metrics.app_data import Metric, DataPoint, MetricInputError
 from web_app.metrics.data_interface import DataInterface
 from web_app.metrics.visualiser import plot_metric
 from web_app.logging_utils import log_event
@@ -75,39 +75,38 @@ def delete_metric():
     log_event("metrics", "metric.deleted", metric_id=metric_id)
     return get_default_redirect()
 
+def _reject(event: str, reason: str, message: str, **fields: Any):
+    log_event("metrics", event, level=logging.WARNING, reason=reason, **fields)
+    flask.flash(message, category='error')
+    return get_default_redirect()
+
+
 @metrics_api.route('/edit', methods=['POST'])
 def edit_metric():
     metric_id = int(from_req('metric_id'))
     name = from_req('name')
-
     if not name:
-        log_event(
-            "metrics",
-            "metric.update_rejected",
-            level=logging.WARNING,
-            metric_id=metric_id,
-            reason="empty_name",
-        )
-        flask.flash('Metric name cannot be empty', category='error')
-        return get_default_redirect()
+        return _reject("metric.update_rejected", "empty_name", "Metric name cannot be empty", metric_id=metric_id)
 
-    unit = from_req('units')
-    description = from_req('description')
+    form = flask.request.form
+    subplot_rows = list(zip(form.getlist('subplot_original'),
+                            [name.strip() for name in form.getlist('subplot_name')]))
+    deleted_subplots = set(form.getlist('subplot_delete'))
+    try:
+        with DataInterface().edit_data(cur_user()) as tld:
+            metric = tld.metrics[metric_id]
+            metric.name = name
+            metric.unit = from_req('units')
+            metric.description = from_req('description')
+            metric.update_subplots(subplot_rows, deleted_subplots,
+                                   ConfigManager().metrics_subplot_name_max_length)
+            metric.last_modified = datetime.now()
+    except MetricInputError as e:
+        return _reject("metric.update_rejected", e.reason, str(e), metric_id=metric_id)
 
-    with DataInterface().edit_data(cur_user()) as tld:
-        metric = tld.metrics[metric_id]
-        metric.name = name
-        metric.unit = unit
-        metric.description = description
-        metric.last_modified = datetime.now()
-
-    log_event("metrics", "metric.updated", metric_id=metric_id)
+    log_event("metrics", "metric.updated", metric_id=metric_id,
+              subplot_count=len(metric.subplots), deleted_subplot_count=len(deleted_subplots))
     return get_default_redirect()
-
-class InvalidDataPoint(ValueError):
-    def __init__(self, reason: str, message: str):
-        super().__init__(message)
-        self.reason = reason
 
 
 def _read_data_point_fields() -> Tuple[float, str, str]:
@@ -115,27 +114,24 @@ def _read_data_point_fields() -> Tuple[float, str, str]:
     try:
         value = float(from_req('value'))
     except ValueError:
-        raise InvalidDataPoint("invalid_value", "Value must be a number")
+        raise MetricInputError("invalid_value", "Value must be a number")
 
-    subplot = flask.request.form.get('subplot', '').strip()
     note = flask.request.form.get('note', '').strip()
-    config = ConfigManager()
-    if len(subplot) > config.metrics_subplot_name_max_length or len(note) > config.metrics_note_max_length:
-        raise InvalidDataPoint("text_too_long", "Subplot name or note is too long")
-    return value, subplot, note
+    if len(note) > ConfigManager().metrics_note_max_length:
+        raise MetricInputError("note_too_long", "Note is too long")
+    return value, flask.request.form.get('subplot', ''), note
 
 
-def _reject(event: str, reason: str, message: str, **fields: Any):
-    log_event("metrics", event, level=logging.WARNING, reason=reason, **fields)
-    flask.flash(message, category='error')
-    return get_default_redirect()
+def _check_subplot(metric: Metric, subplot: str) -> None:
+    if subplot and subplot not in metric.subplots:
+        raise MetricInputError("unknown_subplot", "That subplot no longer exists; please try again")
 
 
-def _find_data_point(metric: Metric, index: int, original_date: str) -> Optional[DataPoint]:
+def _find_data_point(metric: Metric, index: int, original_date: str) -> DataPoint:
     """The point at `index`, unless the data changed since the page was rendered."""
     if 0 <= index < len(metric.data) and metric.data[index].date.isoformat() == original_date:
         return metric.data[index]
-    return None
+    raise MetricInputError("stale_data_point", "That data point changed; please try again")
 
 
 @metrics_api.route('/log', methods=['POST'])
@@ -143,13 +139,13 @@ def log_metric():
     metric_id = int(from_req('metric_id'))
     try:
         value, subplot, note = _read_data_point_fields()
-    except InvalidDataPoint as e:
+        with DataInterface().edit_data(cur_user()) as tld:
+            metric = tld.metrics[metric_id]
+            _check_subplot(metric, subplot)
+            metric.data.append(DataPoint(date=datetime.now(), value=value, subplot=subplot, note=note))
+            metric.last_modified = datetime.now()
+    except MetricInputError as e:
         return _reject("metric.log_rejected", e.reason, str(e), metric_id=metric_id)
-
-    with DataInterface().edit_data(cur_user()) as tld:
-        metric = tld.metrics[metric_id]
-        metric.data.append(DataPoint(date=datetime.now(), value=value, subplot=subplot, note=note))
-        metric.last_modified = datetime.now()
 
     log_event("metrics", "metric.logged", metric_id=metric_id, has_subplot=bool(subplot), has_note=bool(note))
     return get_default_redirect()
@@ -160,23 +156,19 @@ def edit_data_point():
     index = int(from_req('index'))
     try:
         value, subplot, note = _read_data_point_fields()
-        date = datetime.fromisoformat(from_req('date'))
-    except InvalidDataPoint as e:
-        return _reject("metric.data_point_update_rejected", e.reason, str(e), metric_id=metric_id, index=index)
-    except ValueError:
-        return _reject("metric.data_point_update_rejected", "invalid_date", "Date is not valid",
-                       metric_id=metric_id, index=index)
-
-    with DataInterface().edit_data(cur_user()) as tld:
-        metric = tld.metrics[metric_id]
-        point = _find_data_point(metric, index, from_req('original_date'))
-        if point:
+        try:
+            date = datetime.fromisoformat(from_req('date'))
+        except ValueError:
+            raise MetricInputError("invalid_date", "Date is not valid")
+        with DataInterface().edit_data(cur_user()) as tld:
+            metric = tld.metrics[metric_id]
+            _check_subplot(metric, subplot)
+            point = _find_data_point(metric, index, from_req('original_date'))
             point.value, point.date, point.subplot, point.note = value, date, subplot, note
             metric.last_modified = datetime.now()
+    except MetricInputError as e:
+        return _reject("metric.data_point_update_rejected", e.reason, str(e), metric_id=metric_id, index=index)
 
-    if not point:
-        return _reject("metric.data_point_update_rejected", "stale_data_point",
-                       "That data point changed; please try again", metric_id=metric_id, index=index)
     log_event("metrics", "metric.data_point_updated", metric_id=metric_id, index=index)
     return get_default_redirect()
 
@@ -184,17 +176,15 @@ def edit_data_point():
 def delete_data_point():
     metric_id = int(from_req('metric_id'))
     index = int(from_req('index'))
-
-    with DataInterface().edit_data(cur_user()) as tld:
-        metric = tld.metrics[metric_id]
-        point = _find_data_point(metric, index, from_req('original_date'))
-        if point:
+    try:
+        with DataInterface().edit_data(cur_user()) as tld:
+            metric = tld.metrics[metric_id]
+            _find_data_point(metric, index, from_req('original_date'))
             metric.data.pop(index)
             metric.last_modified = datetime.now()
+    except MetricInputError as e:
+        return _reject("metric.data_point_delete_rejected", e.reason, str(e), metric_id=metric_id, index=index)
 
-    if not point:
-        return _reject("metric.data_point_delete_rejected", "stale_data_point",
-                       "That data point changed; please try again", metric_id=metric_id, index=index)
     log_event("metrics", "metric.data_point_deleted", metric_id=metric_id, index=index)
     return get_default_redirect()
 

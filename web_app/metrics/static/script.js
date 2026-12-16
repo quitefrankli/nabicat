@@ -28,6 +28,8 @@ document.addEventListener('submit', async event => {
 	event.preventDefault();
 	const submitButton = event.submitter;
 	if (submitButton?.dataset.confirm && !confirm(submitButton.dataset.confirm)) return;
+	const deletedSubplots = form.querySelectorAll('[name=subplot_delete]:checked').length;
+	if (deletedSubplots && !confirm(`Delete ${deletedSubplots} subplot(s) and all of their data points? This cannot be undone.`)) return;
 	const action = submitButton?.hasAttribute('formaction') ? submitButton.formAction : form.action;
 	if (submitButton) submitButton.disabled = true;
 	try {
@@ -38,21 +40,17 @@ document.addEventListener('submit', async event => {
 	}
 });
 
-function syncSubplotField(field) {
-	const select = field.querySelector('[data-subplot-select]');
-	const newInput = field.querySelector('[data-subplot-new-input]');
-	const isNew = select.selectedOptions[0].hasAttribute('data-new-subplot');
-	// Only one control may submit the "subplot" field.
-	select.name = isNew ? '' : 'subplot';
-	newInput.disabled = !isNew;
-	newInput.required = isNew;
-	newInput.classList.toggle('d-none', !isNew);
-	if (isNew) newInput.focus();
-}
-
-document.addEventListener('change', event => {
-	if (!event.target.matches('[data-subplot-select]')) return;
-	syncSubplotField(event.target.closest('[data-subplot-field]'));
+document.addEventListener('click', event => {
+	const addButton = event.target.closest('[data-add-subplot]');
+	if (addButton) {
+		const editor = addButton.closest('[data-subplot-editor]');
+		const row = editor.querySelector('[data-subplot-row-template]').content.firstElementChild.cloneNode(true);
+		editor.querySelector('[data-subplot-rows]').append(row);
+		row.querySelector('input[type=text]').focus();
+		return;
+	}
+	const removeButton = event.target.closest('[data-remove-subplot-row]');
+	if (removeButton) removeButton.closest('.input-group').remove();
 });
 
 document.addEventListener('show.bs.modal', event => {
@@ -65,8 +63,6 @@ document.addEventListener('show.bs.modal', event => {
 	form.elements.value.value = point.value;
 	form.elements.date.value = point.date;
 	form.elements.note.value = point.note;
-	const field = form.querySelector('[data-subplot-field]');
-	field.querySelector('[data-subplot-select]').value = point.subplot;
-	field.querySelector('[data-subplot-new-input]').value = '';
-	syncSubplotField(field);
+	const subplotSelect = form.querySelector('select[name=subplot]');
+	if (subplotSelect) subplotSelect.value = point.subplot;
 });

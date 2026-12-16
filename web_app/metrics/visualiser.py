@@ -13,8 +13,10 @@ def plot_metric(metric: Metric) -> str:
 
     data = sorted(metric.data, key=lambda point: point.date)
     fig = graph_objects.Figure()
-    for subplot in dict.fromkeys(point.subplot for point in data):
+    for subplot in ["", *metric.subplots]:
         points = [point for point in data if point.subplot == subplot]
+        if not points:
+            continue
         fig.add_trace(graph_objects.Scatter(
             x=[point.date for point in points],
             y=[point.value for point in points],

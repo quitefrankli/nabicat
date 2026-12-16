@@ -2,28 +2,25 @@
 
 {% set active = 'Home' %}
 
-{% macro subplot_field(metric, field_id, selected) %}
-<div class="mb-3" data-subplot-field>
-    <label for="{{ field_id }}" class="form-label">
+{# A metric's subplots are fixed here; they are added, renamed and deleted in the Edit Metric dialog. #}
+{% macro subplot_field(metric, field_id, include_main) %}
+{% if metric.subplots %}
+<div class="form-floating mb-3">
+    <select class="form-select" name="subplot" id="{{ field_id }}">
+        {% if include_main %}
+        <option value="">{{ metric.name }} (main)</option>
+        {% endif %}
+        {% for subplot in metric.subplots %}
+        <option value="{{ subplot }}">{{ subplot }}</option>
+        {% endfor %}
+    </select>
+    <label for="{{ field_id }}">
         <i class="bi bi-bezier2 me-2"></i>Subplot
     </label>
-    <select class="form-select" name="subplot" id="{{ field_id }}" data-subplot-select>
-        <option value="">{{ metric.name }} (main)</option>
-        {% for subplot in metric.subplot_names %}
-        <option value="{{ subplot }}" {% if subplot == selected %}selected{% endif %}>{{ subplot }}</option>
-        {% endfor %}
-        <option value="" data-new-subplot>+ New subplot…</option>
-    </select>
-    <input
-        type="text"
-        class="form-control mt-2 d-none"
-        name="subplot"
-        maxlength="{{ config.metrics_subplot_name_max_length }}"
-        placeholder="New subplot name"
-        aria-label="New subplot name"
-        disabled
-        data-subplot-new-input>
 </div>
+{% else %}
+<input type="hidden" name="subplot" value="">
+{% endif %}
 {% endmacro %}
 
 {% macro note_field(field_id) %}
@@ -131,6 +128,56 @@
                                 <i class="bi bi-text-paragraph me-2"></i>Description
                             </label>
                         </div>
+                        <div data-subplot-editor>
+                            <label class="form-label">
+                                <i class="bi bi-bezier2 me-2"></i>Subplots
+                            </label>
+                            <div data-subplot-rows>
+                                {% for subplot in metric.subplots %}
+                                <div class="input-group mb-2">
+                                    <input type="hidden" name="subplot_original" value="{{ subplot }}">
+                                    <input
+                                        type="text"
+                                        class="form-control"
+                                        name="subplot_name"
+                                        value="{{ subplot }}"
+                                        maxlength="{{ config.metrics_subplot_name_max_length }}"
+                                        aria-label="Subplot name"
+                                        required>
+                                    <input
+                                        type="checkbox"
+                                        class="btn-check metric-subplot-delete"
+                                        name="subplot_delete"
+                                        value="{{ subplot }}"
+                                        id="deleteSubplot{{ metric.id }}-{{ loop.index }}"
+                                        autocomplete="off">
+                                    <label class="btn btn-outline-danger" for="deleteSubplot{{ metric.id }}-{{ loop.index }}" title="Mark subplot for deletion">
+                                        <i class="bi bi-trash"></i>
+                                    </label>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            <template data-subplot-row-template>
+                                <div class="input-group mb-2">
+                                    <input type="hidden" name="subplot_original" value="">
+                                    <input
+                                        type="text"
+                                        class="form-control"
+                                        name="subplot_name"
+                                        maxlength="{{ config.metrics_subplot_name_max_length }}"
+                                        placeholder="New subplot name"
+                                        aria-label="New subplot name"
+                                        required>
+                                    <button type="button" class="btn btn-outline-secondary" title="Remove" data-remove-subplot-row>
+                                        <i class="bi bi-x-lg"></i>
+                                    </button>
+                                </div>
+                            </template>
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-add-subplot>
+                                <i class="bi bi-plus-circle me-1"></i>Add Subplot
+                            </button>
+                            <div class="form-text">Each subplot is its own line on this metric's chart. Deleting a subplot also deletes its data points.</div>
+                        </div>
                     </div>
                     <div class="modal-footer modal-footer-soft">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
@@ -195,8 +242,7 @@
                                 {% if metric.unit %} ({{ metric.unit }}){% endif %}
                             </label>
                         </div>
-                        {% set newest = metric.indexed_points_newest_first() %}
-                        {{ subplot_field(metric, 'logSubplot' ~ metric.id, newest[0][1].subplot if newest else '') }}
+                        {{ subplot_field(metric, 'logSubplot' ~ metric.id, false) }}
                         {{ note_field('logNote' ~ metric.id) }}
                         {% if metric.description %}
                         <div class="alert alert-info" role="alert">
@@ -245,7 +291,7 @@
                                 <i class="bi bi-calendar-event me-2"></i>Date
                             </label>
                         </div>
-                        {{ subplot_field(metric, 'editPointSubplot' ~ metric.id, '') }}
+                        {{ subplot_field(metric, 'editPointSubplot' ~ metric.id, metric.has_main_points) }}
                         {{ note_field('editPointNote' ~ metric.id) }}
                     </div>
                     <div class="modal-footer modal-footer-soft">
