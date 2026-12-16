@@ -168,6 +168,38 @@ class TestMetricsLastModified:
         assert metric.data[0].value == 75.5
 
 
+@patch('web_app.metrics.DataInterface')
+def test_log_to_multiple_plots_with_notes_and_chart(mock_di_class, client, auth_mock):
+    metric = Metric(id=1, name='Blood Pressure', data=[], unit='mmHg')
+    metrics = Metrics(metrics={1: metric})
+    mock_di = mock_di_class.return_value
+    mock_di.edit_data = _mock_edit_data(metrics)
+    mock_di.load_data.return_value = metrics
+
+    with client.session_transaction() as sess:
+        sess['_user_id'] = auth_mock.id
+
+    client.post('/metrics/log', data={'metric_id': '1', 'value': '120', 'plot': ' Systolic ', 'note': 'after run'})
+    client.post('/metrics/log', data={'metric_id': '1', 'value': '80', 'plot': 'Diastolic'})
+    client.post('/metrics/log', data={'metric_id': '1', 'value': '90'})
+    rejected = client.post('/metrics/log', data={'metric_id': '1', 'value': '1', 'note': 'x' * 501})
+
+    assert rejected.status_code == 302
+    assert [(p.value, p.plot, p.note) for p in metric.data] == [
+        (120.0, 'Systolic', 'after run'), (80.0, 'Diastolic', ''), (90.0, '', '')]
+    assert metric.plot_names == ['Systolic', 'Diastolic']
+
+    page = client.get('/metrics/').data.decode()
+    assert 'after run' in page
+    assert '<option value="Diastolic">' in page
+
+    chart = client.get('/metrics/visualise/1').data.decode()
+    for trace_name in ('"name":"Systolic"', '"name":"Diastolic"', '"name":"Blood Pressure"'):
+        assert trace_name in chart
+    assert '"showlegend":true' in chart
+    assert 'after run' in chart
+
+
 def test_metrics_mutations_use_partial_page_updates():
     template = open('web_app/metrics/templates/metrics_page.html').read()
     script = open('web_app/metrics/static/script.js').read()

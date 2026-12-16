@@ -157,6 +157,37 @@
                                 {% if metric.unit %} ({{ metric.unit }}){% endif %}
                             </label>
                         </div>
+                        <div class="form-floating mb-3">
+                            <input
+                                type="text"
+                                class="form-control"
+                                name="plot"
+                                id="logPlot{{ metric.id }}"
+                                list="logPlotOptions{{ metric.id }}"
+                                maxlength="{{ config.metrics_plot_name_max_length }}"
+                                value="{{ metric.data[0].plot if metric.data else '' }}"
+                                placeholder="Plot">
+                            <label for="logPlot{{ metric.id }}">
+                                <i class="bi bi-bezier2 me-2"></i>Plot (optional)
+                            </label>
+                            <datalist id="logPlotOptions{{ metric.id }}">
+                                {% for plot in metric.plot_names %}
+                                <option value="{{ plot }}"></option>
+                                {% endfor %}
+                            </datalist>
+                            <div class="form-text">Use a different plot name to chart several lines in this metric.</div>
+                        </div>
+                        <div class="form-floating mb-3">
+                            <textarea
+                                class="form-control metric-note-textarea"
+                                name="note"
+                                id="logNote{{ metric.id }}"
+                                maxlength="{{ config.metrics_note_max_length }}"
+                                placeholder="Note"></textarea>
+                            <label for="logNote{{ metric.id }}">
+                                <i class="bi bi-chat-left-text me-2"></i>Note (optional)
+                            </label>
+                        </div>
                         {% if metric.description %}
                         <div class="alert alert-info" role="alert">
                             <i class="bi bi-info-circle me-2"></i>{{ metric.description }}
@@ -247,15 +278,23 @@
                                         <div class="border rounded metric-data-list">
                                             {% if metric.data %}
                                                 {% for data_point in metric.data %}
-                                                <div class="d-flex justify-content-between align-items-center p-2">
-                                                    <span class="fw-medium">
-                                                        <i class="bi bi-arrow-right me-1 text-sage"></i>
-                                                        {{ data_point.value }}
-                                                        {% if metric.unit %}{{ metric.unit }}{% endif %}
-                                                    </span>
-                                                    <small class="text-muted">
-                                                        {{ data_point.date.strftime('%d/%m/%Y %H:%M') }}
-                                                    </small>
+                                                <div class="p-2">
+                                                    <div class="d-flex justify-content-between align-items-center">
+                                                        <span class="fw-medium">
+                                                            <i class="bi bi-arrow-right me-1 text-sage"></i>
+                                                            {{ data_point.value }}
+                                                            {% if metric.unit %}{{ metric.unit }}{% endif %}
+                                                            {% if data_point.plot %}
+                                                            <span class="badge bg-honeydew text-forest ms-1">{{ data_point.plot }}</span>
+                                                            {% endif %}
+                                                        </span>
+                                                        <small class="text-muted">
+                                                            {{ data_point.date.strftime('%d/%m/%Y %H:%M') }}
+                                                        </small>
+                                                    </div>
+                                                    {% if data_point.note %}
+                                                    <small class="d-block text-muted metric-data-note">{{ data_point.note }}</small>
+                                                    {% endif %}
                                                 </div>
                                                 {% endfor %}
                                             {% else %}

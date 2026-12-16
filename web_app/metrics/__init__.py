@@ -12,6 +12,7 @@ from web_app.metrics.app_data import Metric, DataPoint
 from web_app.metrics.data_interface import DataInterface
 from web_app.metrics.visualiser import plot_metric
 from web_app.logging_utils import log_event
+from web_app.config import ConfigManager
 
 
 metrics_api = Blueprint(
@@ -37,7 +38,7 @@ def get_metrics():
     for metric in metrics:
         metric.data.sort(key=lambda x: x.date, reverse=True)
 
-    return render_template('metrics_page.html', metrics=metrics)
+    return render_template('metrics_page.html', metrics=metrics, config=ConfigManager())
 
 @metrics_api.route('/new', methods=['POST'])
 def new_metric():
@@ -121,12 +122,26 @@ def log_metric():
         flask.flash('Value must be a number', category='error')
         return get_default_redirect()
 
+    plot = flask.request.form.get('plot', '').strip()
+    note = flask.request.form.get('note', '').strip()
+    config = ConfigManager()
+    if len(plot) > config.metrics_plot_name_max_length or len(note) > config.metrics_note_max_length:
+        log_event(
+            "metrics",
+            "metric.log_rejected",
+            level=logging.WARNING,
+            metric_id=metric_id,
+            reason="text_too_long",
+        )
+        flask.flash('Plot name or note is too long', category='error')
+        return get_default_redirect()
+
     with DataInterface().edit_data(cur_user()) as tld:
         metric = tld.metrics[metric_id]
-        metric.data.append(DataPoint(date=datetime.now(), value=value))
+        metric.data.append(DataPoint(date=datetime.now(), value=value, plot=plot, note=note))
         metric.last_modified = datetime.now()
 
-    log_event("metrics", "metric.logged", metric_id=metric_id)
+    log_event("metrics", "metric.logged", metric_id=metric_id, has_plot=bool(plot), has_note=bool(note))
     return get_default_redirect()
 
 @metrics_api.route('/visualise/<int:metric_id>', methods=['GET'])

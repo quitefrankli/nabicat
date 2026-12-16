@@ -1,6 +1,6 @@
 from typing import * # type: ignore
-from plotly import express, graph_objects
-from pandas import DataFrame, DateOffset, Timestamp
+from plotly import graph_objects
+from pandas import DateOffset, Timestamp
 
 from web_app.config import ConfigManager
 
@@ -11,19 +11,23 @@ def plot_metric(metric: Metric) -> str:
     if not metric.data:
         raise RuntimeError("No data to plot")
 
-    data = metric.data
-    data.sort(key=lambda x: x.date)
-    dates = [point.date for point in data]
-    values = [point.value for point in data]
+    data = sorted(metric.data, key=lambda point: point.date)
+    fig = graph_objects.Figure()
+    for plot in dict.fromkeys(point.plot for point in data):
+        points = [point for point in data if point.plot == plot]
+        fig.add_trace(graph_objects.Scatter(
+            x=[point.date for point in points],
+            y=[point.value for point in points],
+            text=[point.note for point in points],
+            hovertemplate="%{x}<br>%{y}<br>%{text}<extra></extra>",
+            mode='lines+markers',
+            name=plot or metric.name,
+        ))
 
-    df = DataFrame(data={'date': dates, 'value': values})
-    trace = graph_objects.Scatter(x=dates, y=values, mode='lines+markers', name=metric.name)
-    fig = express.line(df, x='date', y='value', title=metric.name)
-    fig.add_trace(trace)
     end = Timestamp.now().normalize() + DateOffset(days=1)
     start = end - DateOffset(months=ConfigManager().metrics_chart_default_months)
     fig.update_xaxes(title_text="Date", range=[start, end])
     fig.update_yaxes(title_text=metric.unit)
-    fig.update_layout(showlegend=False)
-    
+    fig.update_layout(title=metric.name, showlegend=len(fig.data) > 1)
+
     return fig.to_html(full_html=False)
