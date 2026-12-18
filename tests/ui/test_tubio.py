@@ -246,14 +246,41 @@ def test_search_nav_present(tubio_page):
     expect(tubio_page.locator("a", has_text="Search")).to_be_visible()
 
 
-def test_actions_dropdown_works(tubio_page):
-    """Test that Actions dropdown opens and has items."""
-    tubio_page.click("#tubio-actions .dropdown-toggle")
-    
-    # Check that dropdown menu is visible and has items
-    expect(tubio_page.locator(".dropdown-menu:visible")).to_be_visible()
-    # At least one dropdown item should be present
-    assert tubio_page.locator(".dropdown-menu .dropdown-item").count() > 0
+def test_playlist_selection_actions_and_upload_target(tubio_page):
+    """Selection actions appear only once tracks are ticked, and Delete removes them."""
+    fixtures = Path(__file__).parent / "fixtures"
+    for name in ("tone_440.m4a", "tone_660.m4a"):
+        tubio_page.evaluate(
+            """async ([name, bytes]) => {
+                const body = new FormData();
+                body.append('audio_file', new File([new Uint8Array(bytes)], name));
+                const response = await fetch('/tubio/upload', {method: 'POST', body});
+                if (!response.ok) throw new Error(`upload failed: ${response.status}`);
+            }""",
+            [name, list((fixtures / name).read_bytes())],
+        )
+    tubio_page.reload()
+    tubio_page.click("a#playlists-nav-tab")
+    tubio_page.click(".sidebar-item[data-playlist-name='Favourites']")
+    panel = tubio_page.locator(".playlist-panel.active")
+    bar = panel.locator(".playlist-selection-bar")
+    expect(panel.locator(".playlist-track")).to_have_count(2)
+    expect(bar).to_be_hidden()
+
+    panel.locator(".btn-playlist-upload").click()
+    expect(tubio_page.locator("#upload-target-name")).to_have_text("Favourites")
+    tubio_page.locator("#uploadAudioModal [data-bs-dismiss='modal']").first.click()
+    expect(tubio_page.locator("#uploadAudioModal")).to_be_hidden()
+
+    panel.locator(".song-checkbox").first.check()
+    expect(bar).to_be_visible()
+    expect(bar.locator(".playlist-selection-count")).to_have_text("1 selected")
+
+    tubio_page.once("dialog", lambda dialog: dialog.accept())
+    bar.locator("button", has_text="Delete").click()
+    panel = tubio_page.locator(".playlist-panel.active")
+    expect(panel.locator(".playlist-track")).to_have_count(1)
+    expect(panel.locator(".playlist-selection-bar")).to_be_hidden()
 
 
 def test_search_tab_content(tubio_page):

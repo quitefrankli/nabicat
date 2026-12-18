@@ -66,6 +66,10 @@ class UserMetadata(BaseModel):
         
         return self.playlists[playlist_name]
     
+    def get_regular_playlist(self, playlist_name: str) -> Playlist | None:
+        playlist = self.playlists.get(playlist_name)
+        return playlist if playlist is not None and playlist.last_active is None else None
+
     def get_playlists(self) -> list[Playlist]:
         return [
             playlist

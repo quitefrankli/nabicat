@@ -60,17 +60,6 @@
             pane.classList.remove('show', 'active');
         });
         document.getElementById(tabName)?.classList.add('show', 'active');
-        document.querySelectorAll('.tubio-playlists-action').forEach(item => {
-            item.classList.toggle('d-none', tabName !== 'playlists');
-        });
-        document.querySelectorAll('.tubio-discover-action').forEach(item => {
-            item.classList.toggle('d-none', tabName !== 'discover');
-        });
-        const actions = document.getElementById('tubio-actions');
-        actions?.classList.toggle(
-            'd-none',
-            tabName !== 'playlists' && tabName !== 'discover',
-        );
         document.getElementById('tubio-trackbar')?.classList.toggle(
             'd-none',
             tabName === 'search',
@@ -480,10 +469,57 @@
         }
     }
 
-    function preparePlaylist() {
-        const selected = Array.from(document.querySelectorAll(
-            '.song-checkbox:checked'
-        )).map(input => input.value);
+    function selectedCrcs(panel) {
+        const crcs = Array.from(
+            panel?.querySelectorAll('.song-checkbox:checked') || [],
+            input => input.value,
+        );
+        return [...new Set(crcs)];
+    }
+
+    function updateSelectionBar(panel) {
+        const bar = panel?.querySelector('.playlist-selection-bar');
+        if (!bar) return;
+        const count = panel.querySelectorAll('.song-checkbox:checked').length;
+        bar.hidden = count === 0;
+        bar.querySelector('.playlist-selection-count').textContent = `${count} selected`;
+    }
+
+    function prepareUpload(element) {
+        const playlistName = element.dataset.playlistName || '';
+        document.getElementById('upload_playlist_name').value = playlistName;
+        document.getElementById('upload-target-name').textContent = playlistName;
+        document.getElementById('upload-target').hidden = !playlistName;
+    }
+
+    async function deleteSelected(element) {
+        const panel = element.closest('.playlist-panel');
+        const crcs = selectedCrcs(panel);
+        if (!crcs.length) return;
+        const label = crcs.length === 1 ? 'this track' : `these ${crcs.length} tracks`;
+        if (!window.confirm(`Delete ${label} from your library?`)) return;
+        element.disabled = true;
+        let libraryHtml = null;
+        try {
+            for (const crc of crcs) {
+                const track = panel.querySelector(`.playlist-track[data-audio-crc="${crc}"]`);
+                const payload = await api().post(`/tubio/delete_audio/${crc}`);
+                if (track) {
+                    player()?.handleAction('forget-track', track);
+                    offline()?.forget(track.dataset.audioSrc);
+                }
+                libraryHtml = payload.library_html;
+            }
+            notify(crcs.length === 1 ? 'Track deleted' : `${crcs.length} tracks deleted`, 'success');
+        } catch (error) {
+            notify(error.message, 'error');
+            element.disabled = false;
+        }
+        replaceLibrary(libraryHtml);
+    }
+
+    function preparePlaylist(element) {
+        const selected = selectedCrcs(element.closest('.playlist-panel'));
         const input = document.getElementById('move_playlist_tracks_crcs');
         if (input) input.value = selected.join(',');
         const submit = document.querySelector(
@@ -498,7 +534,11 @@
             case 'switch-tab':
                 switchTab(element.dataset.tab); return true;
             case 'prepare-playlist':
-                preparePlaylist(); return true;
+                preparePlaylist(element); return true;
+            case 'prepare-upload':
+                prepareUpload(element); return true;
+            case 'delete-selected':
+                deleteSelected(element); return true;
             case 'close-sidebar':
                 setSidebarCollapsed(true); return true;
             case 'toggle-sidebar': {
@@ -535,6 +575,11 @@
             const handledByPlayer = player()?.handleAction(action, element);
             if (handledByPlayer !== false) return;
             handlePageAction(action, element);
+        });
+        document.addEventListener('change', event => {
+            if (event.target.matches('.song-checkbox')) {
+                updateSelectionBar(event.target.closest('.playlist-panel'));
+            }
         });
         document.addEventListener('submit', event => {
             const form = event.target.closest('form[data-confirm]');

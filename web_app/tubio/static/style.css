@@ -530,6 +530,7 @@ body {
 .btn-play-all,
 .btn-shuffle-toggle,
 .btn-loop-toggle,
+.btn-playlist-upload,
 .btn-playlist-delete {
   min-width: 36px;
   font-weight: 600;
@@ -545,6 +546,7 @@ body {
 .btn-play-all:hover,
 .btn-shuffle-toggle:hover,
 .btn-loop-toggle:hover,
+.btn-playlist-upload:hover,
 .btn-playlist-delete:hover {
   transform: scale(1.05);
   box-shadow: 0 6px 20px rgba(233, 196, 106, 0.5);
@@ -1242,4 +1244,59 @@ audio::-webkit-media-controls-panel {
 
 .tubio-suggestion.active i {
   color: var(--hw-sage-dark);
+}
+
+.playlist-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(135, 168, 120, 0.25);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.playlist-selection-bar[hidden] {
+  display: none;
+}
+
+.selection-label {
+  margin-left: 0.35rem;
+}
+
+@media (max-width: 575.98px) {
+  .selection-label {
+    display: none;
+  }
+}
+
+.playlist-selection-count {
+  margin-right: auto;
+  color: var(--hw-text-secondary);
+  font-weight: 600;
+}
+
+.discover-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.discover-refresh {
+  border: 0;
+  background: none;
+  padding: 0.25rem 0.4rem;
+  border-radius: 9999px;
+  color: var(--hw-sage-dark, #6B8E5A);
+  font-size: 1.1rem;
+  transition: background-color var(--hw-transition-fast), color var(--hw-transition-fast);
+}
+
+.discover-refresh:hover,
+.discover-refresh:focus-visible {
+  background: rgba(135, 168, 120, 0.15);
+  color: var(--hw-forest);
 }

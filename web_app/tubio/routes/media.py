@@ -88,14 +88,31 @@ def upload_audio():
         )
         return redirect(url_for('.index'))
 
+    playlist_name = request.form.get('playlist_name', '').strip() or None
+    data = DataInterface()
+    user_metadata = data.get_metadata().users.get(cur_user().id)
+    if playlist_name and (
+        user_metadata is None or user_metadata.get_regular_playlist(playlist_name) is None
+    ):
+        log_event(
+            "tubio",
+            "tubio.upload_rejected",
+            level=logging.WARNING,
+            reason="unknown_playlist",
+        )
+        flash('That playlist no longer exists.', 'error')
+        return redirect(url_for('.index'))
+
     title = request.form.get('audio_title', '').strip() or Path(
         uploaded_file.filename
     ).stem
     try:
-        data = DataInterface()
         crc = data.save_audio(title, uploaded_file.read(), file_ext)
         with data.edit_metadata() as metadata:
-            metadata.get_user(cur_user().id).add_to_playlist(crc)
+            user = metadata.get_user(cur_user().id)
+            # Falls back to the default playlist if the target was deleted meanwhile.
+            target = user.get_regular_playlist(playlist_name) if playlist_name else None
+            user.add_to_playlist(crc, target.name if target else None)
     except Exception as error:
         log_event(
             "tubio",
@@ -107,7 +124,10 @@ def upload_audio():
         flash('Error uploading audio. Please try again.', 'error')
         return redirect(url_for('.index'))
 
-    log_event("tubio", "tubio.upload_completed", crc=crc, file_ext=file_ext)
+    log_event(
+        "tubio", "tubio.upload_completed",
+        crc=crc, file_ext=file_ext, default_playlist=target is None,
+    )
     flash(f'Successfully uploaded: {title}', 'success')
     return redirect(url_for('.index'))
 

@@ -643,6 +643,40 @@ class TestPlaylistMutations:
         assert response.status_code == 302
         assert user_metadata.playlists["Road Trip"].audio_crcs == []
 
+    def test_upload_adds_to_the_chosen_playlist_and_rejects_unknown_ones(
+        self, client, auth_mock, tubio_data
+    ):
+        import binascii
+        from io import BytesIO
+
+        with tubio_data.edit_metadata() as metadata:
+            user_metadata = metadata.get_user(auth_mock.id)
+            user_metadata.get_playlist("Favourites")
+            user_metadata.get_playlist("Road Trip")
+
+        with client.session_transaction() as session:
+            session['_user_id'] = auth_mock.id
+
+        def upload(audio: bytes, playlist_name: str):
+            return client.post('/tubio/upload', data={
+                'audio_file': (BytesIO(audio), 'song.m4a'),
+                'playlist_name': playlist_name,
+            }, content_type='multipart/form-data')
+
+        with patch('web_app.tubio.routes.media.DataInterface', return_value=tubio_data):
+            accepted = upload(b"road trip audio", "Road Trip")
+            rejected = upload(b"orphan audio", "No Such Playlist")
+
+        metadata = tubio_data.get_metadata()
+        user_metadata = metadata.users[auth_mock.id]
+        road_trip_crc = binascii.crc32(b"road trip audio")
+        assert accepted.status_code == rejected.status_code == 302
+        assert user_metadata.playlists["Road Trip"].audio_crcs == [road_trip_crc]
+        assert user_metadata.playlists["Favourites"].audio_crcs == []
+        assert "No Such Playlist" not in user_metadata.playlists
+        assert binascii.crc32(b"orphan audio") not in metadata.audios
+        assert not (tubio_data.app_audio_dir / f"{binascii.crc32(b'orphan audio')}.m4a").exists()
+
     def test_removed_bulk_delete_route_is_not_registered(self, app):
         tubio_rules = {
             rule.rule

@@ -39,7 +39,11 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="upload-audio-form" method="post" action="{{ url_for('.upload_audio') }}" enctype="multipart/form-data">
+                <input type="hidden" name="playlist_name" id="upload_playlist_name">
                 <div class="modal-body p-4">
+                    <p class="upload-target text-secondary mb-3" id="upload-target" hidden>
+                        <i class="bi bi-music-note-list me-1 text-sage"></i>Adds to <strong id="upload-target-name"></strong>
+                    </p>
                     <div class="form-floating mb-3">
                         <input type="file" class="form-control" name="audio_file" id="audio_file"
                                accept=".mp3,.mp4,.m4a,audio/mpeg,audio/mp4,audio/x-m4a"
@@ -152,8 +156,15 @@
     <div class="tab-pane fade" id="discover" role="tabpanel" aria-labelledby="discover-tab">
         <div class="tubio-discover-content mt-3">
             <div class="discover-heading text-secondary mb-2">
-                <i class="bi bi-stars me-1 text-sage"></i>
-                A playlist picked automatically from your library.
+                <span>
+                    <i class="bi bi-stars me-1 text-sage"></i>
+                    A playlist picked automatically from your library.
+                </span>
+                <button type="button" class="discover-refresh" id="refresh-surprise-action"
+                        data-tubio-action="refresh-surprise" title="Refresh Surprise Playlist"
+                        aria-label="Refresh Surprise Playlist">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
             </div>
             <div id="surprise-status" class="surprise-status text-sage small mb-3" aria-live="polite">
                 Building your Surprise Playlist…

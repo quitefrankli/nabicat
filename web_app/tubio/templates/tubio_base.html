@@ -22,33 +22,6 @@
       <span>Discover</span>
     </a>
   </li>
-  <li class="nav-item dropdown mx-1" id="tubio-actions">
-    <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-      <i class="bi bi-grid-3x3-gap-fill"></i>
-      <span>Actions</span>
-    </a>
-    <ul class="dropdown-menu">
-      <li class="tubio-playlists-action">
-        <button type="button" class="dropdown-item d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#uploadAudioModal">
-          <i class="bi bi-cloud-upload text-primary"></i>
-          <span>Upload Audio</span>
-        </button>
-      </li>
-      <li class="tubio-playlists-action">
-        <button type="button" class="dropdown-item d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#addToPlaylistModal" data-tubio-action="prepare-playlist">
-          <i class="bi bi-plus-square text-info"></i>
-          <span>Move to Playlist</span>
-        </button>
-      </li>
-      <li class="tubio-discover-action d-none">
-        <button type="button" class="dropdown-item d-flex align-items-center gap-2"
-                id="refresh-surprise-action" data-tubio-action="refresh-surprise">
-          <i class="bi bi-arrow-clockwise text-primary"></i>
-          <span>Refresh Surprise Playlist</span>
-        </button>
-      </li>
-    </ul>
-  </li>
 {% endblock %}
 
 {% block scripts %}
