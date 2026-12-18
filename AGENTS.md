@@ -16,7 +16,7 @@
     - Production (`/srv/nabicat`, symlinked as `~/nabicat`; runs as the unprivileged `nabi` user with data in `/home/nabi/.nabicat`) and development (`~/dev/nabicat`) have separate `.venv` directories. Never synchronize or modify the running production environment manually. `update_server.sh` installs with `uv sync --locked --no-dev`, stops services before replacing dependencies, and handles rollback.
     - For unit tests, use `uv run --locked pytest tests/unit -q -m "not ffmpeg"`. Tests must provide their own configuration and use isolated temporary data and fake Redis; no externally set `FLASK_SECRET_KEY` should be required.
 
-* A debug server may run on the production host using a separate port, normally 12345. Check for an existing server first. Use the development checkout and environment, debug data under `~/.nabicat_debug/...`, and a separate `REDIS_URL`; `--debug` does not isolate Redis automatically.
+* A debug server may run on the production host using a separate port, normally 8472 (the default). Check for an existing server first. Use the development checkout and environment, debug data under `~/.nabicat_debug/...`, and a separate `REDIS_URL`; `--debug` does not isolate Redis automatically.
 
 * Production resource safety: a separate debug/test web app is permitted as described above. Keep its resource use modest, reuse existing diagnostics, and keep tests and investigative commands narrowly scoped. Avoid full test suites, large generated media/transcodes, load tests, or other resource-intensive work unless explicitly requested.
 
