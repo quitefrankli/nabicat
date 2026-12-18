@@ -286,15 +286,6 @@ body {
   color: var(--hw-gold, #E9C46A);
 }
 
-.sidebar-upload-audio {
-  color: var(--hw-sage-dark, #6B8E5A);
-  font-weight: 500;
-}
-
-.sidebar-upload-audio .sidebar-item-icon {
-  color: var(--hw-sage, #87A878);
-}
-
 /* Main panel area */
 .tubio-main {
   flex: 1 1 auto;
@@ -539,7 +530,6 @@ body {
 .btn-play-all,
 .btn-shuffle-toggle,
 .btn-loop-toggle,
-.btn-move-selected,
 .btn-playlist-delete {
   min-width: 36px;
   font-weight: 600;
@@ -555,7 +545,6 @@ body {
 .btn-play-all:hover,
 .btn-shuffle-toggle:hover,
 .btn-loop-toggle:hover,
-.btn-move-selected:hover,
 .btn-playlist-delete:hover {
   transform: scale(1.05);
   box-shadow: 0 6px 20px rgba(233, 196, 106, 0.5);
@@ -1253,27 +1242,4 @@ audio::-webkit-media-controls-panel {
 
 .tubio-suggestion.active i {
   color: var(--hw-sage-dark);
-}
-
-.discover-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.discover-refresh {
-  border: 0;
-  background: none;
-  padding: 0.25rem 0.4rem;
-  border-radius: 9999px;
-  color: var(--hw-sage-dark, #6B8E5A);
-  font-size: 1.1rem;
-  transition: background-color var(--hw-transition-fast), color var(--hw-transition-fast);
-}
-
-.discover-refresh:hover,
-.discover-refresh:focus-visible {
-  background: rgba(135, 168, 120, 0.15);
-  color: var(--hw-forest);
 }

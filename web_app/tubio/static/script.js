@@ -60,6 +60,17 @@
             pane.classList.remove('show', 'active');
         });
         document.getElementById(tabName)?.classList.add('show', 'active');
+        document.querySelectorAll('.tubio-playlists-action').forEach(item => {
+            item.classList.toggle('d-none', tabName !== 'playlists');
+        });
+        document.querySelectorAll('.tubio-discover-action').forEach(item => {
+            item.classList.toggle('d-none', tabName !== 'discover');
+        });
+        const actions = document.getElementById('tubio-actions');
+        actions?.classList.toggle(
+            'd-none',
+            tabName !== 'playlists' && tabName !== 'discover',
+        );
         document.getElementById('tubio-trackbar')?.classList.toggle(
             'd-none',
             tabName === 'search',
@@ -524,13 +535,6 @@
             const handledByPlayer = player()?.handleAction(action, element);
             if (handledByPlayer !== false) return;
             handlePageAction(action, element);
-        });
-        document.addEventListener('change', event => {
-            if (!event.target.matches('.song-checkbox')) return;
-            const anySelected = Boolean(document.querySelector('.song-checkbox:checked'));
-            document.querySelectorAll('.btn-move-selected').forEach(button => {
-                button.hidden = !anySelected;
-            });
         });
         document.addEventListener('submit', event => {
             const form = event.target.closest('form[data-confirm]');

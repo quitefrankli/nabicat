@@ -246,10 +246,14 @@ def test_search_nav_present(tubio_page):
     expect(tubio_page.locator("a", has_text="Search")).to_be_visible()
 
 
-def test_discover_refresh_action_present(tubio_page):
-    """Test that Discover offers its refresh action beside the heading."""
-    tubio_page.click("a:has-text('Discover')")
-    expect(tubio_page.locator("#refresh-surprise-action")).to_be_visible()
+def test_actions_dropdown_works(tubio_page):
+    """Test that Actions dropdown opens and has items."""
+    tubio_page.click("#tubio-actions .dropdown-toggle")
+    
+    # Check that dropdown menu is visible and has items
+    expect(tubio_page.locator(".dropdown-menu:visible")).to_be_visible()
+    # At least one dropdown item should be present
+    assert tubio_page.locator(".dropdown-menu .dropdown-item").count() > 0
 
 
 def test_search_tab_content(tubio_page):
