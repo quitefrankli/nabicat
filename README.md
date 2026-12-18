@@ -24,7 +24,7 @@ create a `.env` file in the root of the project with the following content:
 
 ```bash
 uv sync --locked
-uv run --locked server --debug --port 5000
+uv run --locked server --debug
 
 # Use the shared environment for API client commands as well
 uv run --locked api-helper --help

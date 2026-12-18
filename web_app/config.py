@@ -531,7 +531,7 @@ class ConfigManager:
         self.youtube_direct_chunk_bytes = 64 * 1024
         self.debug_data_root = Path.home() / ".nabicat_debug" / "data"
         self.server_host = "0.0.0.0"
-        self.server_default_port = 80
+        self.server_default_port = 8472
         self.session_lifetime = timedelta(days=14)
         # CSRF tokens stay valid for the whole session; a time limit broke
         # long-lived pages (e.g. Tubio playback) without meaningful security gain.
