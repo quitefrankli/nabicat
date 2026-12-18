@@ -43,7 +43,10 @@ def test_sitemap_lists_public_pages_and_loft_posts(client, loft_posts):
     assert response.mimetype == "application/xml"
     body = response.get_data(as_text=True)
     assert "<loc>https://nabicat.site/</loc>" in body
+    assert "<loc>https://nabicat.site/apps</loc>" in body
+    assert "<loc>https://nabicat.site/loft/journal/</loc>" in body
     assert "<loc>https://nabicat.site/loft/journal/first-post/</loc>" in body
+    assert "<loc>https://nabicat.site/loft/</loc>" not in body
     assert "<loc>https://nabicat.site/simulations/game-of-life</loc>" in body
     assert "/metrics/" not in body
 

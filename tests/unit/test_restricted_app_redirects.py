@@ -4,7 +4,7 @@ from web_app.config import ConfigManager
 from web_app.users import User
 
 
-def test_admin_apps_redirect_home_with_error_flash(app):
+def test_admin_apps_redirect_to_launcher_with_error_flash(app):
     cfg = ConfigManager()
     users = {
         "plain": User(username="plain", password="pw", folder="plain", is_admin=False, is_elevated=False),
@@ -18,6 +18,6 @@ def test_admin_apps_redirect_home_with_error_flash(app):
         for path in ("/proxy/", "/dev/"):
             response = client.get(path)
             assert response.status_code == 302
-            assert response.headers["Location"].endswith("/")
+            assert response.headers["Location"].endswith("/apps")
         with client.session_transaction() as session:
             assert session["_flashes"].count(("error", cfg.admin_access_denied_message)) == 2

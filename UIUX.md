@@ -13,7 +13,7 @@ All UI work must stay consistent with the Honeydew design system in `web_app/sta
 
 - Use the `--hw-*` custom properties defined in `:root` of `style.css` (colors, gradients, shadows, radii, spacing, transitions) instead of hardcoded values.
 - Reuse the shared component styles for buttons, cards, forms, navbars, dropdowns, modals, and empty states rather than restyling them per subapp, and the shared utility classes (`.text-sage`, `.bg-honeydew`, `.shadow-soft`, ...).
-- Body text uses Nunito and headings Playfair Display, loaded by `root_base.html`.
+- Body text uses Nunito and headings Playfair Display, loaded by `root_base.html`. Caveat, loaded there too, is the handwritten accent face for scrapbook captions, notes and labels; do not use it for body text or controls outside Loft's scrapbook look.
 - Use `--hw-transition-fast` or `--hw-transition-base` for interactive elements, and the shared `fadeInUp` and `pulse-glow` animations.
 
 ## Templates

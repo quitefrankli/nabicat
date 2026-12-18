@@ -2,6 +2,7 @@ import html
 import json
 import logging
 import os
+import random
 import re
 import shutil
 import tempfile
@@ -60,6 +61,16 @@ class PostSummary(BaseModel):
 class Project(BaseModel):
     name: str
     posts: list[PostSummary]
+
+
+class ScrapbookPiece(BaseModel):
+    """One piece on a scrapbook page and the post it opens."""
+
+    project: str
+    post: str
+    title: str
+    # Post-relative picture path; None shows the piece as a handwritten note.
+    image: str | None = None
 
 
 class GalleryItem(BaseModel):
@@ -236,6 +247,36 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
             if posts:
                 projects.append(Project(name=project_dir.name, posts=posts))
         return projects
+
+    def get_home_collage(self, count: int) -> list[ScrapbookPiece]:
+        """Random images from public gallery posts, one per post before any post repeats.
+
+        Ignores the viewer on purpose: the front page shows the same kind of
+        pictures to everyone. Videos are left out.
+        """
+        pools: list[tuple[str, str, str, list[str]]] = []
+        for project, project_store in self._read_meta_store().projects.items():
+            for slug, meta in project_store.posts.items():
+                if meta.type != PostType.GALLERY or meta.visibility != PostVisibility.PUBLIC:
+                    continue
+                items = meta.template_data.items if meta.template_data else []
+                # Thumbnail, else the full image for items uploaded before thumbnails.
+                images = [item.thumb or item.filename for item in items if item.type == "image"]
+                if images and self._post_dir(project, slug).is_dir():
+                    random.shuffle(images)
+                    pools.append((project, slug, meta.title or slug, images))
+        random.shuffle(pools)
+
+        pieces: list[ScrapbookPiece] = []
+        for round_index in range(max((len(images) for *_, images in pools), default=0)):
+            for project, slug, title, images in pools:
+                if len(pieces) == count:
+                    return pieces
+                if round_index < len(images):
+                    pieces.append(ScrapbookPiece(
+                        project=project, post=slug, title=title, image=images[round_index],
+                    ))
+        return pieces
 
     def get_post_content(self, project: str, post: str) -> str:
         post_dir = self._post_dir(project, post)
@@ -1116,6 +1157,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         desc_block = f'<p class="loft-gallery-desc">{description}</p>' if description else ""
         return (
             f'<article class="loft-post loft-gallery" data-gallery-loader '
+            f'data-gallery-concurrency="{cfg.loft.gallery_image_concurrency}" '
             f'data-gallery-stagger-ms="{cfg.loft.gallery_image_stagger_ms}" '
             f'data-gallery-max-retries="{cfg.loft.gallery_image_max_retries}" '
             f'data-gallery-retry-delay-ms="{cfg.loft.gallery_image_retry_delay_ms}">'

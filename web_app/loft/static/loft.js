@@ -5,28 +5,6 @@ document.addEventListener("DOMContentLoaded", function() {
         });
     });
 
-    const openParam = new URLSearchParams(window.location.search).get("open");
-    if (openParam) {
-        history.replaceState(null, "", window.location.pathname);
-    }
-
-    const treeProjects = document.querySelectorAll(".tree-project");
-
-    treeProjects.forEach(function(project) {
-        const treeItem = project.closest(".tree-item");
-
-        const shouldOpen = project.classList.contains("active")
-            || treeItem.querySelector(".tree-post.active")
-            || project.dataset.project === openParam;
-
-        if (shouldOpen) treeItem.classList.add("expanded");
-
-        project.addEventListener("click", function(e) {
-            e.preventDefault();
-            treeItem.classList.toggle("expanded");
-        });
-    });
-
     const galleryForms = document.querySelectorAll("[data-gallery-upload-form]");
     galleryForms.forEach(function(galleryForm) {
         const progressWrap = galleryForm.querySelector("[data-gallery-upload-progress]")
@@ -101,17 +79,18 @@ document.addEventListener("DOMContentLoaded", function() {
 
         // Shimmer until the real image (not the placeholder) has loaded.
         galleryImages.forEach(img => {
-            const holder = img.closest("figure, .loft-card-cover");
+            const holder = img.closest("figure, .loft-piece-photo");
             holder.classList.add("is-loading");
             img.addEventListener("load", () => {
                 if (!img.src.startsWith("data:")) holder.classList.remove("is-loading");
             });
         });
 
+        const concurrency = Number(gallery.dataset.galleryConcurrency);
         const staggerMs = Number(gallery.dataset.galleryStaggerMs);
         const maxRetries = Number(gallery.dataset.galleryMaxRetries);
         const retryDelayMs = Number(gallery.dataset.galleryRetryDelayMs);
-        if ([staggerMs, maxRetries, retryDelayMs].some(Number.isNaN)) return;
+        if ([concurrency, staggerMs, maxRetries, retryDelayMs].some(Number.isNaN)) return;
         const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
         const loadImageAttempt = (img, url) => new Promise((resolve, reject) => {
@@ -146,28 +125,27 @@ document.addEventListener("DOMContentLoaded", function() {
             }
         };
 
+        // A few loaders share one queue, so images arrive side by side without
+        // flooding the server.
         const queue = [];
         const pending = new Set(galleryImages);
-        let isProcessing = false;
+        let activeLoaders = 0;
 
-        const processQueue = async () => {
-            if (isProcessing) return;
-            isProcessing = true;
+        const runLoader = async () => {
+            activeLoaders++;
             while (queue.length > 0) {
                 const img = queue.shift();
-                if (img && img.dataset.gallerySrc) {
-                    await loadWithRetries(img, img.dataset.gallerySrc);
-                    await sleep(staggerMs);
-                }
+                await loadWithRetries(img, img.dataset.gallerySrc);
+                await sleep(staggerMs);
             }
-            isProcessing = false;
+            activeLoaders--;
         };
 
         const enqueueImage = img => {
             if (!pending.has(img)) return;
             pending.delete(img);
             queue.push(img);
-            processQueue();
+            if (activeLoaders < concurrency) runLoader();
         };
 
         if ("IntersectionObserver" in window) {
@@ -184,6 +162,29 @@ document.addEventListener("DOMContentLoaded", function() {
         }
     };
     setupGalleryImages();
+
+    // Scrapbook pages: nudge every piece a little so each visit looks hand-pinned,
+    // and keep the contents card open on screens wide enough to show it beside the board.
+    const scrapbook = document.querySelector("[data-scrapbook]");
+    if (scrapbook) {
+        const maxTilt = Number(scrapbook.dataset.scrapbookMaxTiltDeg);
+        const maxOffset = Number(scrapbook.dataset.scrapbookMaxOffsetPx);
+        const jitter = max => (Math.random() * 2 - 1) * max;
+        if (!Number.isNaN(maxTilt) && !Number.isNaN(maxOffset)) {
+            scrapbook.querySelectorAll(".loft-piece").forEach(piece => {
+                piece.style.setProperty("--jitter-x", `${jitter(maxOffset)}px`);
+                piece.style.setProperty("--jitter-y", `${jitter(maxOffset)}px`);
+                piece.style.setProperty("--jitter-r", `${jitter(maxTilt)}deg`);
+                piece.style.setProperty("--tape-r", `${jitter(maxTilt * 2)}deg`);
+            });
+        }
+
+        const contents = scrapbook.querySelector("[data-loft-contents]");
+        const wideScreen = window.matchMedia("(min-width: 769px)");
+        const syncContents = () => { contents.open = wideScreen.matches; };
+        syncContents();
+        wideScreen.addEventListener("change", syncContents);
+    }
 
     const videos = Array.from(document.querySelectorAll("[data-loft-video]"));
     const syncSoundButton = video => {

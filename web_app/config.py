@@ -419,9 +419,18 @@ class LoftConfig:
         "title",
     )
     gallery_video_transcode_timeout_s: int = 180
+    # Lazy thumbnails load a few at a time, each loader pausing between images;
+    # concurrency * 1000 / stagger_ms stays within asset_rate_limit.
+    gallery_image_concurrency: int = 4
     gallery_image_stagger_ms: int = 200
     gallery_image_max_retries: int = 3
     gallery_image_retry_delay_ms: int = 1000
+    # Front-page collage: random public gallery images, fewer on phones.
+    home_collage_count: int = 9
+    home_collage_phone_count: int = 5
+    # Random per-piece jitter on scrapbook pages, applied in the browser.
+    scrapbook_max_tilt_deg: float = 3.0
+    scrapbook_max_offset_px: int = 12
     title_max_chars: int = 120
     description_max_chars: int = 2048
     project_slug_max_chars: int = 64
@@ -773,7 +782,7 @@ class ConfigManager:
         self.git_command_timeout_s = 2
         self.ytdlp_pypi_url = "https://pypi.org/pypi/yt-dlp/json"
         self.ytdlp_update_timeout_s = 10.0
-        self.access_denied_redirect_endpoint = "home"
+        self.access_denied_redirect_endpoint = "apps"
         self.elevated_access_denied_message = "You need elevated access to use this app."
         self.admin_access_denied_message = "You need admin access to use this app."
         self.dev_access_denied_api_prefixes = ("/dev/logs", "/dev/map-data")

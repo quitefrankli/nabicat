@@ -1,72 +1,58 @@
-{% extends "loft_base.html" %}
+{% extends "loft_shell.html" %}
 
 {% block page_title %}{{ meta.title or post_name }} - Loft - NabiCat{% endblock %}
 {% block meta_description %}{{ ((meta.template_data.description if meta.template_data else '') or 'A public Loft post on NabiCat.') | truncate(155, True, '') }}{% endblock %}
 {% block robots_meta %}{% if meta.visibility.value == 'unlisted' %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
 
-{% block page_content %}
-<div class="container-fluid">
-    <div class="row">
-        <!-- Sidebar -->
-        <div class="col-12 col-md-3 col-lg-2">
-            {% include "loft_sidebar.html" %}
-        </div>
-
-        <!-- Main Content -->
-        <div class="col-12 col-md-9 col-lg-10">
-            {% if meta.visibility.value == 'unlisted' %}
-            <aside class="loft-unlisted-notice" aria-label="Unlisted post notice">
-                <i class="bi bi-link-45deg" aria-hidden="true"></i>
-                <div>
-                    <strong>This post is unlisted.</strong>
-                    It can only be accessed with its direct link and does not appear in the Loft sidebar.
-                </div>
-            </aside>
-            {% endif %}
-            {% if can_edit %}
-            <div class="loft-post-toolbar">
-                <a href="{{ url_for('.edit_post', project=project_name, post=post_name) }}"
-                   class="loft-btn loft-btn-ghost">
-                    <i class="bi bi-pencil"></i> Edit
-                </a>
-                <form method="post"
-                      action="{{ url_for('.delete_post', project=project_name, post=post_name) }}"
-                      class="loft-inline-form"
-                      data-confirm="Delete this post permanently?">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="loft-btn loft-btn-danger-ghost">
-                        <i class="bi bi-trash"></i> Delete
-                    </button>
-                </form>
-            </div>
-            {% endif %}
-            <article>
-                <div class="post-content mb-5">
-                    {{ post_content | safe }}
-                </div>
-            </article>
-            {% set project = posts_by_project | selectattr('name', 'equalto', project_name) | first %}
-            {% set slugs = project.posts | map(attribute='slug') | list if project else [] %}
-            {% if post_name in slugs and slugs | length > 1 %}
-            {% set idx = slugs.index(post_name) %}
-            <nav class="loft-post-nav" aria-label="More in {{ project_name }}">
-                {% if idx + 1 < slugs | length %}
-                {% set older = project.posts[idx + 1] %}
-                <a class="loft-post-nav-link is-prev" href="{{ url_for('.view_post', project=project_name, post=older.slug) }}">
-                    <span class="loft-post-nav-dir"><i class="bi bi-arrow-left" aria-hidden="true"></i> Older</span>
-                    <span class="loft-post-nav-title">{{ older.title }}</span>
-                </a>
-                {% endif %}
-                {% if idx > 0 %}
-                {% set newer = project.posts[idx - 1] %}
-                <a class="loft-post-nav-link is-next" href="{{ url_for('.view_post', project=project_name, post=newer.slug) }}">
-                    <span class="loft-post-nav-dir">Newer <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-                    <span class="loft-post-nav-title">{{ newer.title }}</span>
-                </a>
-                {% endif %}
-            </nav>
-            {% endif %}
-        </div>
+{% block board %}
+{% if meta.visibility.value == 'unlisted' %}
+<aside class="loft-unlisted-notice" aria-label="Unlisted post notice">
+    <i class="bi bi-link-45deg" aria-hidden="true"></i>
+    <div>
+        <strong>This post is unlisted.</strong>
+        It can only be accessed with its direct link and isn't listed in the Loft contents.
     </div>
+</aside>
+{% endif %}
+{% if can_edit %}
+<div class="loft-post-toolbar">
+    <a href="{{ url_for('.edit_post', project=project_name, post=post_name) }}"
+       class="loft-btn loft-btn-ghost">
+        <i class="bi bi-pencil"></i> Edit
+    </a>
+    <form method="post"
+          action="{{ url_for('.delete_post', project=project_name, post=post_name) }}"
+          class="loft-inline-form"
+          data-confirm="Delete this post permanently?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="loft-btn loft-btn-danger-ghost">
+            <i class="bi bi-trash"></i> Delete
+        </button>
+    </form>
 </div>
+{% endif %}
+<article class="post-content{% if meta.type.value == 'raw' %} loft-sheet{% endif %}">
+    {{ post_content | safe }}
+</article>
+{% set project = posts_by_project | selectattr('name', 'equalto', project_name) | first %}
+{% set slugs = project.posts | map(attribute='slug') | list if project else [] %}
+{% if post_name in slugs and slugs | length > 1 %}
+{% set idx = slugs.index(post_name) %}
+<nav class="loft-post-nav" aria-label="More in {{ project_name }}">
+    {% if idx + 1 < slugs | length %}
+    {% set older = project.posts[idx + 1] %}
+    <a class="loft-post-nav-link is-prev" href="{{ url_for('.view_post', project=project_name, post=older.slug) }}">
+        <span class="loft-post-nav-dir"><i class="bi bi-arrow-left" aria-hidden="true"></i> Older</span>
+        <span class="loft-post-nav-title">{{ older.title }}</span>
+    </a>
+    {% endif %}
+    {% if idx > 0 %}
+    {% set newer = project.posts[idx - 1] %}
+    <a class="loft-post-nav-link is-next" href="{{ url_for('.view_post', project=project_name, post=newer.slug) }}">
+        <span class="loft-post-nav-dir">Newer <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        <span class="loft-post-nav-title">{{ newer.title }}</span>
+    </a>
+    {% endif %}
+</nav>
+{% endif %}
 {% endblock %}
