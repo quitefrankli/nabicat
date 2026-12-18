@@ -61,7 +61,7 @@ def login():
         )
         if next_url and _is_local_path(next_url):
             return flask.redirect(next_url)
-        return flask.redirect(flask.url_for('home'))
+        return flask.redirect(flask.url_for('apps'))
     else:
         log_event(
             "account",
@@ -93,7 +93,7 @@ def revoke_oauth():
     revoke_user_tokens(user_id)
     log_event("account", "account.oauth_revoked", user=user_id)
     flask.flash('ChatGPT access has been revoked', category='info')
-    return flask.redirect(flask.url_for('home'))
+    return flask.redirect(flask.url_for('apps'))
 
 def _reject_password(user_id: str, reason: str, message: str):
     log_event(
@@ -250,4 +250,4 @@ def register():
 
     flask_login.login_user(new_user, remember=True)
 
-    return flask.redirect(flask.url_for('home'))
+    return flask.redirect(flask.url_for('apps'))

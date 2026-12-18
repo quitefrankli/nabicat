@@ -30,8 +30,8 @@ def page(page, test_server):
 @pytest.fixture
 def logged_in_page(page, test_server):
     """Provide a Playwright page object logged in as admin (debug mode)."""
-    # Visiting the homepage triggers the app's debug-mode admin auto-login.
-    page.goto(test_server)
+    # Any page triggers the app's debug-mode admin auto-login; the launcher shows it.
+    page.goto(f"{test_server}/apps")
     page.wait_for_load_state("networkidle")
     assert page.locator("button:has-text('Logout')").is_visible()
 

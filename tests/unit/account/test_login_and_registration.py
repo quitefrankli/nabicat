@@ -25,7 +25,7 @@ class TestLoginRoute:
         )
 
         assert response.status_code == 302
-        assert response.location.endswith('/')
+        assert response.location.endswith('/apps')
         with client.session_transaction() as session:
             assert session.get('_user_id') == user.id
 

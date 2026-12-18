@@ -1,0 +1,37 @@
+{# Cardboard cutouts dangling from a string garland; decoration only. #}
+<div class="loft-cutouts" aria-hidden="true">
+    <svg class="loft-cutout-defs" width="0" height="0" focusable="false">
+        <defs>
+            <filter id="loft-kraft" x="0" y="0" width="100%" height="100%">
+                <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="4" result="noise"/>
+                <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0.33  0 0 0 0 0.22  0 0 0 0 0.12  0 0 0 0.45 0" result="grain"/>
+                <feComposite in="grain" in2="SourceGraphic" operator="in" result="texture"/>
+                <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="texture"/></feMerge>
+            </filter>
+            {% set shapes = {
+                "cat": ("M14 32 L18 8 L32 22 Q40 20 48 22 L62 8 L66 32 Q70 62 40 68 Q10 62 14 32 Z", "M28 40 a3 3 0 1 0 0.01 0 Z M52 40 a3 3 0 1 0 0.01 0 Z M37 50 h6 l-3 3 Z", 26),
+                "star": ("M40 6 L49 30 L75 31 L54 47 L62 73 L40 58 L18 73 L26 47 L5 31 L31 30 Z", "", 16),
+                "butterfly": ("M40 38 C30 12 6 8 9 30 C11 42 26 44 40 40 C54 44 69 42 71 30 C74 8 50 12 40 38 Z M40 42 C30 50 18 66 28 70 C36 72 40 58 40 42 C40 58 44 72 52 70 C62 66 50 50 40 42 Z", "M38.5 26 h3 v30 h-3 Z", 22),
+                "house": ("M10 40 L40 12 L70 40 L63 40 L63 72 L17 72 L17 40 Z", "M34 52 h12 v20 h-12 Z", 22),
+                "heart": ("M40 70 C10 50 4 30 16 18 C26 8 38 14 40 24 C42 14 54 8 64 18 C76 30 70 50 40 70 Z", "", 28),
+                "cloud": ("M18 58 Q4 58 6 46 Q8 34 22 36 Q24 20 40 22 Q54 20 58 34 Q74 32 74 46 Q74 58 60 58 Z", "", 30),
+            } %}
+            {% for name, (outline, detail, hole) in shapes.items() %}
+            <symbol id="loft-cutout-{{ name }}" viewBox="0 0 80 80">
+                <path d="{{ outline }}" filter="url(#loft-kraft)" fill="#C9A27A" stroke="#8F6A46" stroke-width="2" stroke-linejoin="round"/>
+                <path d="{{ outline }}" transform="translate(5.6 5.6) scale(0.86)" fill="none" stroke="#EED9B6" stroke-width="1.5" stroke-dasharray="3 3"/>
+                {% if detail %}<path d="{{ detail }}" fill="#6B5139"/>{% endif %}
+                <circle cx="40" cy="{{ hole }}" r="2.4" fill="#5C4632"/>
+            </symbol>
+            {% endfor %}
+        </defs>
+    </svg>
+    <svg class="loft-garland" viewBox="0 0 1000 40" preserveAspectRatio="none" focusable="false">
+        <path d="M-10 14 Q250 30 500 14 T1010 14"/>
+    </svg>
+    {% for name in ("cat", "star", "butterfly", "house", "heart", "cloud") %}
+    <span class="loft-cutout loft-cutout-is-{{ name }}">
+        <svg class="loft-cutout-shape" viewBox="0 0 80 80" focusable="false"><use href="#loft-cutout-{{ name }}"/></svg>
+    </span>
+    {% endfor %}
+</div>

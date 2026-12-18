@@ -11,6 +11,7 @@ from flask import Response, abort, current_app, g, redirect, render_template, re
 
 from web_app.config import ConfigManager
 from web_app.data_interface import DataInterface
+from web_app.loft import render_scrapbook
 from web_app.loft.data_interface import DataInterface as LoftDataInterface
 from werkzeug.exceptions import HTTPException
 
@@ -166,16 +167,20 @@ def teardown_request(error: BaseException | None) -> None:
         error_type=type(error).__name__,
     )
 
-def home():
+def apps():
     return render_template(
-        'home.html',
+        'apps.html',
         build_version=current_app.config["BUILD_VERSION"],
         build_version_is_tag=current_app.config["BUILD_VERSION_IS_TAG"],
     )
 
 
+def home():
+    return render_scrapbook()
+
+
 def legacy_loft_redirect(legacy_path: str):
-    target = url_for("loft.index") + legacy_path
+    target = url_for("loft.index") + legacy_path if legacy_path else url_for("home")
     if request.query_string:
         target += "?" + request.query_string.decode("latin-1")
     return redirect(target, code=308)
@@ -215,13 +220,14 @@ def sitemap():
     base_url = cfg.site_url.rstrip("/")
     urls = [
         url_for('home'),
+        url_for('apps'),
         url_for('privacy'),
-        url_for('loft.index'),
         url_for('simulations_api.index'),
         url_for('simulations_api.game_of_life'),
         url_for('simulations_api.astar'),
     ]
     for project in LoftDataInterface().get_posts_by_project():
+        urls.append(url_for('loft.view_project', project=project.name))
         for post in project.posts:
             urls.append(url_for('loft.view_post', project=project.name, post=post.slug))
 
@@ -264,6 +270,7 @@ def register_web_routes(app):
     app.register_error_handler(HTTPException, http_error_response)
     app.context_processor(inject_app_name)
     app.add_url_rule("/", view_func=home)
+    app.add_url_rule("/apps", view_func=apps)
     app.add_url_rule("/privacy", view_func=privacy)
     app.add_url_rule("/service-worker.js", view_func=service_worker)
     app.add_url_rule("/sitemap.xml", view_func=sitemap)

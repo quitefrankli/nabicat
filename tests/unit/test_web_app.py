@@ -78,13 +78,13 @@ class TestHelpers:
 
 class TestCanonicalRoutes:
     @pytest.mark.parametrize("legacy_url", ["/hammock", "/hammock/"])
-    def test_legacy_root_redirects_to_loft_root(self, client, legacy_url):
+    def test_legacy_root_redirects_to_front_page(self, client, legacy_url):
         import web_app.__main__  # noqa: F401
 
         response = client.get(legacy_url)
 
         assert response.status_code == 308
-        assert response.headers["Location"] == "/loft/"
+        assert response.headers["Location"] == "/"
 
     def test_legacy_url_redirects_to_matching_loft_url(self, client):
         import web_app.__main__  # noqa: F401
@@ -103,16 +103,16 @@ class TestCanonicalRoutes:
         assert "Location" not in response.headers
 
 
-class TestHome:
+class TestAppLauncher:
     def test_removed_apps_are_unavailable_and_dev_keeps_logs_and_map(self, client, auth_loader):
         admin = User(username="admin", password="pw", folder="admin", is_admin=True)
         auth_loader(admin)
         with client.session_transaction() as session:
             session["_user_id"] = admin.id
 
-        home = client.get("/")
-        assert home.status_code == 200
-        assert b"JSwipe" not in home.data
+        launcher = client.get("/apps")
+        assert launcher.status_code == 200
+        assert b"JSwipe" not in launcher.data
         dev = client.get("/dev/")
         assert dev.status_code == 200
         assert b'data-dev-tab="logs"' in dev.data
@@ -126,7 +126,7 @@ class TestHome:
     def test_loft_card_uses_custom_icon(self, client):
         import web_app.__main__  # noqa: F401
 
-        response = client.get("/")
+        response = client.get("/apps")
 
         assert response.status_code == 200
         assert b'/loft/static/loft-icon.webp' in response.data
@@ -149,7 +149,7 @@ class TestHome:
             data_interface.return_value.load_users.return_value = {"plain": user}
             with client.session_transaction() as session:
                 session["_user_id"] = "plain"
-            response = client.get("/")
+            response = client.get("/apps")
 
         assert response.status_code == 200
         assert b'<span class="section-label">Admin</span>' not in response.data

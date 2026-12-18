@@ -85,7 +85,7 @@ class TestLoginCookiesAndRedirects:
     def test_login_refuses_off_site_next(self, login, next_url):
         response = login(next_url)
         assert response.status_code == 302
-        assert response.location == '/'
+        assert response.location == '/apps'
 
     def test_login_follows_local_next(self, login):
         assert login('/metrics/?tab=1').location == '/metrics/?tab=1'
@@ -260,7 +260,7 @@ class TestPasswordThrottle:
 
         for _ in range(ConfigManager().rate_limits.password_failures_per_user - 1):
             login('wrong')
-        assert login('right').location.endswith('/')
+        assert login('right').location.endswith('/apps')
         client.post('/account/logout')
         login('wrong')
-        assert login('right').location.endswith('/')
+        assert login('right').location.endswith('/apps')

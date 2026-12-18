@@ -217,11 +217,11 @@ def test_build_version_uses_nearest_ancestor_tag(monkeypatch, tmp_path):
     assert app_module._load_build_version() == ("v2", True)
 
 
-def test_home_uses_build_version_loaded_at_server_start(client, monkeypatch):
+def test_launcher_uses_build_version_loaded_at_server_start(client, monkeypatch):
     monkeypatch.setitem(client.application.config, "BUILD_VERSION", "release-2026.07.29")
     monkeypatch.setitem(client.application.config, "BUILD_VERSION_IS_TAG", True)
     with patch("web_app.app._load_build_version") as load_build_version:
-        response = client.get("/")
+        response = client.get("/apps")
 
     assert response.status_code == 200
     assert response.data.count(b"release-2026.07.29") == 2
@@ -229,11 +229,11 @@ def test_home_uses_build_version_loaded_at_server_start(client, monkeypatch):
     load_build_version.assert_not_called()
 
 
-def test_home_build_version_falls_back_to_abbreviated_commit(client, monkeypatch):
+def test_launcher_build_version_falls_back_to_abbreviated_commit(client, monkeypatch):
     monkeypatch.setitem(client.application.config, "BUILD_VERSION", "abc123def456789")
     monkeypatch.setitem(client.application.config, "BUILD_VERSION_IS_TAG", False)
 
-    response = client.get("/")
+    response = client.get("/apps")
 
     assert response.status_code == 200
     assert b"abc123def456" in response.data

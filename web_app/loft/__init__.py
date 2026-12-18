@@ -20,7 +20,13 @@ from web_app.config import ConfigManager
 from web_app.error_pages import http_error_response
 from web_app.errors import APIError, AuthenticationError
 from web_app.file_transfer import parse_upload_request
-from web_app.loft.data_interface import DataInterface, PostType, PostVisibility
+from web_app.loft.data_interface import (
+    DataInterface,
+    PostType,
+    PostVisibility,
+    Project,
+    ScrapbookPiece,
+)
 from web_app.auth import cur_user, limiter
 from web_app.blueprint_registration import register_app_name
 from web_app.logging_utils import log_event
@@ -170,17 +176,31 @@ def owner_or_admin(func):
     return wrapper
 
 
+def render_scrapbook(topic: str | None = None, posts_by_project: list[Project] | None = None):
+    """Render the front page (no topic: random collage) or a topic page."""
+    di = DataInterface()
+    if posts_by_project is None:
+        posts_by_project = di.get_posts_by_project(flask_login.current_user)
+    if topic is None:
+        pieces = di.get_home_collage(ConfigManager().loft.home_collage_count)
+    else:
+        project = next(p for p in posts_by_project if p.name == topic)
+        pieces = [
+            ScrapbookPiece(project=post.project, post=post.slug, title=post.title, image=post.cover)
+            for post in project.posts
+        ]
+    return render_template(
+        "loft_scrapbook.html",
+        topic=topic,
+        pieces=pieces,
+        posts_by_project=posts_by_project,
+        loft_config=ConfigManager().loft,
+    )
+
+
 @loft_api.route('/')
 def index():
-    posts_by_project = DataInterface().get_posts_by_project(flask_login.current_user)
-    recent_posts = sorted(
-        (post for project in posts_by_project for post in project.posts),
-        key=lambda post: post.date,
-        reverse=True,
-    )
-    return render_template(
-        "loft_index.html", posts_by_project=posts_by_project, recent_posts=recent_posts,
-    )
+    return redirect(url_for('home'), code=308)
 
 
 @loft_api.route('/new', methods=['GET', 'POST'])
@@ -261,9 +281,9 @@ def new_post():
 def view_project(project: str):
     data_interface = DataInterface()
     posts_by_project = data_interface.get_posts_by_project(flask_login.current_user)
-    project_obj = next((p for p in posts_by_project if p.name == project), None)
-    if project_obj and project_obj.posts:
-        return redirect(url_for('.view_post', project=project, post=project_obj.posts[0].slug))
+    if any(p.name == project for p in posts_by_project):
+        return render_scrapbook(topic=project, posts_by_project=posts_by_project)
+    # Old links to a post named after its topic.
     same_named_post_dir = data_interface._post_dir(project, project)
     if (
         same_named_post_dir.is_dir()
@@ -274,7 +294,7 @@ def view_project(project: str):
         )
     ):
         return redirect(url_for('.view_post', project=project, post=project))
-    return redirect(url_for('.index', open=project))
+    abort(404)
 
 
 @loft_api.route('/<project>/<post>/')

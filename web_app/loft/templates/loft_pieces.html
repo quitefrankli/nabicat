@@ -1,0 +1,20 @@
+{% if pieces %}
+<ul class="loft-pieces">
+    {% for piece in pieces %}
+    <li class="loft-piece{% if not topic and loop.index0 >= loft_config.home_collage_phone_count %} loft-piece-wide-only{% endif %}">
+        <a class="loft-piece-link" href="{{ url_for('loft.view_post', project=piece.project, post=piece.post) }}">
+            {% if piece.image %}
+            <span class="loft-piece-photo">
+                <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="
+                     data-gallery-src="{{ url_for('loft.post_asset', project=piece.project, post=piece.post, filename=piece.image) }}"
+                     alt="" decoding="async">
+            </span>
+            <span class="loft-piece-caption">{{ piece.title }}</span>
+            {% else %}
+            <span class="loft-piece-note">{{ piece.title }}</span>
+            {% endif %}
+        </a>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}

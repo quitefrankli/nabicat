@@ -1,5 +1,5 @@
 """
-UI tests for the home page using Playwright.
+UI tests for the app launcher using Playwright.
 """
 import time
 import pytest
@@ -8,9 +8,9 @@ pytest.importorskip("playwright")
 from playwright.sync_api import expect
 
 
-def test_home_page_loads(logged_in_page, test_server):
-    """Test that the home page loads successfully."""
-    expect(logged_in_page).to_have_title("NabiCat")
+def test_launcher_loads(logged_in_page, test_server):
+    """Test that the app launcher loads successfully."""
+    expect(logged_in_page).to_have_title("Apps - NabiCat")
     expect(logged_in_page.locator("img.home-logo[alt='Nabicat']")).to_be_visible()
 
 
@@ -34,7 +34,7 @@ def test_app_grid_visible(logged_in_page, test_server):
 def test_all_app_cards_clickable(logged_in_page, test_server):
     """Test that all app cards are clickable links for admin."""
     apps = [
-        ("Loft", "/loft/"),
+        ("Loft", "/"),
         ("Todoist", "/todoist"),
         ("Metrics", "/metrics"),
         ("Tubio", "/tubio"),
@@ -58,7 +58,7 @@ def test_version_badge_displayed(logged_in_page):
 
 
 def test_cache_controls_display_after_service_worker_ready(logged_in_page):
-    """Test that cache usage and clear controls appear on the landing page."""
+    """Test that cache usage and clear controls appear on the launcher."""
     expect(logged_in_page.locator("#cacheInfoCard")).to_be_visible(timeout=10000)
     expect(logged_in_page.locator("#cacheUsageText")).not_to_have_text("—")
     expect(logged_in_page.locator("#clearCacheBtn")).to_be_visible()
@@ -72,7 +72,7 @@ def test_navbar_present(logged_in_page):
     expect(logged_in_page.locator("nav button:has-text('Logout')")).to_have_count(0)
 
 
-def test_account_links_on_home_page(logged_in_page):
+def test_account_links_on_launcher(logged_in_page):
     """Logout and the other account actions live below the app grid."""
     links = logged_in_page.locator(".home-account-links")
     expect(links.locator("button", has_text="Logout")).to_be_visible()
@@ -99,7 +99,7 @@ def test_admin_only_apps_hidden_for_non_admin(page, test_server):
     page.fill("input#username", username)
     page.fill("input#password", password)
     page.click("button:has-text('Create Account')")
-    page.wait_for_url(f"{test_server}/", timeout=10000)
+    page.wait_for_url(f"{test_server}/apps", timeout=10000)
     page.wait_for_load_state("networkidle")
     
     # Verify non-admin apps are visible
@@ -110,6 +110,6 @@ def test_admin_only_apps_hidden_for_non_admin(page, test_server):
     # Verify public/private apps are still available.
     expect(page.locator("text=Todoist")).to_be_visible()
 
-    # Verify admin-only apps are not disclosed on the homepage.
+    # Verify admin-only apps are not disclosed on the launcher.
     for app_name in ["Proxy", "Dev"]:
         expect(page.locator(f".home-app-card:has-text('{app_name}')")).to_have_count(0)

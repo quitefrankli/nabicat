@@ -1,0 +1,15 @@
+{% extends "loft_base.html" %}
+{# The kraft board every Loft page sits on: garland, contents card, and a board for the page's own content. #}
+
+{% block page_content %}
+<div class="loft-scrapbook {% block shell_class %}is-page{% endblock %}"
+     data-scrapbook
+     data-scrapbook-max-tilt-deg="{{ loft_config.scrapbook_max_tilt_deg }}"
+     data-scrapbook-max-offset-px="{{ loft_config.scrapbook_max_offset_px }}">
+    {% include "loft_cutouts.html" %}
+    {% include "loft_contents.html" %}
+    <div class="loft-board" {% block board_attrs %}{% endblock %}>
+        {% block board %}{% endblock %}
+    </div>
+</div>
+{% endblock %}

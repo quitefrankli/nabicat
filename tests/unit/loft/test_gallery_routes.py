@@ -332,7 +332,7 @@ class TestRawPostRoutes:
             "quitefrankli",
         )["visibility"] == "unlisted"
 
-    def test_optional_cover_is_thumbnailed_and_used_on_landing(
+    def test_optional_cover_is_thumbnailed_and_used_on_topic_page(
         self,
         client,
         projects_dir,
@@ -351,8 +351,8 @@ class TestRawPostRoutes:
         with Image.open(projects_dir / "demos" / "lights" / "thumbs" / "cover.png.webp") as thumb:
             assert thumb.format == "WEBP"
             assert thumb.size == (640, 320)
-        landing = client.get("/loft/").get_data(as_text=True)
-        assert 'data-gallery-src="/loft/demos/lights/thumbs/cover.png.webp"' in landing
+        topic_page = client.get("/loft/demos/").get_data(as_text=True)
+        assert 'data-gallery-src="/loft/demos/lights/thumbs/cover.png.webp"' in topic_page
 
     def test_undecodable_cover_rejects_upload(self, client, projects_dir, monkeypatch):
         archive = gzip.decompress(
@@ -414,13 +414,13 @@ class TestRawPostRoutes:
         assert b'<meta name="robots" content="noindex">' in response.data
         assert b"This post is unlisted" in response.data
         assert b"can only be accessed with its direct link" in response.data
-        assert b"does not appear in the Loft sidebar" in response.data
+        assert b"isn't listed in the Loft contents" in response.data
 
 
 
 
 class TestLoftBrowsing:
-    def test_landing_cards_sidebar_titles_and_post_navigation(self, client, projects_dir):
+    def test_topic_pages_contents_card_and_post_navigation(self, client, projects_dir):
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
         proj, older = di.create_gallery_post(alice, "Cats", "Sunny Nap", "")
@@ -431,15 +431,18 @@ class TestLoftBrowsing:
             store.projects[proj].posts[older].date = "2026-01-01T00:00:00"
             store.projects[proj].posts[newer].date = "2026-02-01T00:00:00"
 
-        landing = client.get("/loft/").get_data(as_text=True)
-        # Newest first, with titles (not slugs), item counts and lazily-loaded covers.
-        assert landing.index("Zoomies") < landing.index("Sunny Nap") < landing.index("raw-demo")
-        assert f'data-gallery-src="/loft/{proj}/{older}/thumbs/nap.webp.webp"' in landing
-        assert 'class="loft-card loft-card-raw"' in landing
-        assert 'class="post-title">Sunny Nap</span>' in landing
+        topic_page = client.get(f"/loft/{proj}/").get_data(as_text=True)
+        # Newest first, with titles (not slugs) and lazily-loaded covers; posts
+        # without any picture are pinned as handwritten notes.
+        assert topic_page.index("Zoomies") < topic_page.index("Sunny Nap")
+        assert f'data-gallery-src="/loft/{proj}/{older}/thumbs/nap.webp.webp"' in topic_page
+        assert '<span class="loft-piece-note">Zoomies</span>' in topic_page
+        assert "raw-demo" not in topic_page
+        raw_topic = client.get("/loft/experiments/").get_data(as_text=True)
+        assert '<span class="loft-piece-note">raw-demo</span>' in raw_topic
 
         older_page = client.get(f"/loft/{proj}/{older}/").get_data(as_text=True)
+        # Post pages keep the contents card, with the post's topic marked.
+        assert f'href="/loft/{proj}/" aria-current="true"' in older_page
         assert f'href="/loft/{proj}/{newer}/"' in older_page
         assert "Newer" in older_page and "Older" not in older_page
-
-        assert client.get(f"/loft/{proj}/").headers["Location"].endswith(f"/loft/{proj}/{newer}/")

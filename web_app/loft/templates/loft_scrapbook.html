@@ -1,0 +1,22 @@
+{% extends "loft_shell.html" %}
+
+{% block page_title %}{% if topic %}{{ topic }} - Loft - NabiCat{% else %}NabiCat{% endif %}{% endblock %}
+{% block meta_description %}{% if topic %}Every {{ topic }} post in the Loft on NabiCat.{% else %}Bits and pieces from the Loft on NabiCat: photos, notes and little experiments.{% endif %}{% endblock %}
+{% block navbar_brand %}{% if topic %}Loft{% else %}NabiCat{% endif %}{% endblock %}
+
+{% block shell_class %}{% if topic %}is-topic{% else %}is-home{% endif %}{% if not pieces %} is-empty{% endif %}{% endblock %}
+
+{% block board_attrs %}data-gallery-loader
+     data-gallery-concurrency="{{ loft_config.gallery_image_concurrency }}"
+     data-gallery-stagger-ms="{{ loft_config.gallery_image_stagger_ms }}"
+     data-gallery-max-retries="{{ loft_config.gallery_image_max_retries }}"
+     data-gallery-retry-delay-ms="{{ loft_config.gallery_image_retry_delay_ms }}"{% endblock %}
+
+{% block board %}
+<h1 class="loft-board-title">
+    {% if topic %}{{ topic }} <span class="loft-board-subtitle">~ every post, newest first</span>
+    {% elif pieces %}bits &amp; pieces from the loft <span class="loft-board-subtitle">~ tap one to have a look</span>
+    {% else %}nothing pinned here yet{% endif %}
+</h1>
+{% include "loft_pieces.html" %}
+{% endblock %}

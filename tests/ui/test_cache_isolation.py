@@ -12,7 +12,7 @@ def _register(page, test_server, username):
     page.fill("#username", username)
     page.fill("#password", "testpass123")
     page.click("button:has-text('Create Account')")
-    page.wait_for_url(f"{test_server}/")
+    page.wait_for_url(f"{test_server}/apps")
     page.wait_for_load_state("networkidle")
 
 
@@ -51,7 +51,7 @@ def test_user_cannot_receive_previous_users_cached_json(page, test_server):
         secret_filename,
     )
 
-    page.goto(test_server)
+    page.goto(f"{test_server}/apps")
     with page.expect_navigation(wait_until="networkidle"):
         page.click(".home-account-links button:has-text('Logout')")
     page.wait_for_url(f"{test_server}/")
