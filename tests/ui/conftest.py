@@ -33,7 +33,7 @@ def logged_in_page(page, test_server):
     # Visiting the homepage triggers the app's debug-mode admin auto-login.
     page.goto(test_server)
     page.wait_for_load_state("networkidle")
-    assert page.locator("a:has-text('Logout')").is_visible()
+    assert page.locator("button:has-text('Logout')").is_visible()
 
     yield page
 

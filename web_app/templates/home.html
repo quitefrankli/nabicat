@@ -3,28 +3,6 @@
 {% block page_title %}NabiCat{% endblock %}
 {% block meta_description %}Check out the Loft for public posts and cat pics!{% endblock %}
 
-{% block actions_menu %}
-  {% if current_user.is_authenticated %}
-  <li>
-    <form action="/account/oauth/revoke" method="post">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="dropdown-item d-flex align-items-center gap-2" type="submit">
-        <i class="bi bi-shield-x"></i>
-        <span>Revoke ChatGPT Access</span>
-      </button>
-    </form>
-  </li>
-  <li>
-    <a class="dropdown-item d-flex align-items-center gap-2 text-danger" href="/account/delete">
-      <i class="bi bi-person-x"></i>
-      <span>Delete Account</span>
-    </a>
-  </li>
-  {% else %}
-  <li><span class="dropdown-item-text text-muted fst-italic">No actions available</span></li>
-  {% endif %}
-{% endblock %}
-
 {% block content %}
 <div class="container mt-4">
   <div class="row justify-content-center">
@@ -217,7 +195,21 @@
 
         </div>
       {% endif %}
-      
+
+      {% if current_user.is_authenticated %}
+      <div class="home-account-links">
+        <form action="/account/oauth/revoke" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="home-account-link">
+            <i class="bi bi-shield-x"></i>Revoke ChatGPT access
+          </button>
+        </form>
+        <span aria-hidden="true">·</span>
+        <a class="home-account-link home-account-link-danger" href="/account/delete">
+          <i class="bi bi-person-x"></i>Delete account
+        </a>
+      </div>
+      {% endif %}
     </div>
   </div>
 </div>

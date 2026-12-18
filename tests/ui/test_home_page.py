@@ -68,7 +68,7 @@ def test_navbar_present(logged_in_page):
     """Test that the navigation bar is present with key elements."""
     expect(logged_in_page.locator("nav")).to_be_visible()
     expect(logged_in_page.locator("a[href='/']", has_text="NabiCat")).to_be_visible()
-    expect(logged_in_page.locator("button:has-text('Actions')")).to_be_visible()
+    expect(logged_in_page.locator(".home-account-links a", has_text="Delete account")).to_be_visible()
 
 
 def test_logout_button_present(logged_in_page):

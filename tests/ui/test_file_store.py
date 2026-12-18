@@ -13,9 +13,9 @@ def test_file_store_page_loads(file_store_page):
 
 
 def test_upload_action_present(file_store_page):
-    """Test that Upload File action is available."""
-    file_store_page.click("button:has-text('Actions')")
-    expect(file_store_page.locator(".dropdown-item", has_text="Upload File").first).to_be_visible()
+    """Test that the toolbar's upload action opens the upload dialog."""
+    file_store_page.click("button[aria-label='Upload file']")
+    expect(file_store_page.locator("#uploadModal")).to_be_visible()
 
 
 def test_files_card_present(file_store_page):
