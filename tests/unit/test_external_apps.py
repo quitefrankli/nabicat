@@ -2,6 +2,10 @@ import json
 import logging
 import re
 
+import pytest
+
+from web_app.config import ConfigManager
+
 
 def _asset_urls(html: str) -> list[str]:
     stylesheets = re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html)
@@ -9,7 +13,28 @@ def _asset_urls(html: str) -> list[str]:
     return stylesheets + scripts
 
 
+def _events(caplog, name: str) -> list[dict]:
+    payloads = (json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith("{"))
+    return [payload for payload in payloads if payload.get("event") == name]
+
+
+def test_missing_external_app_is_skipped_and_the_site_still_serves(monkeypatch, caplog):
+    from web_app.app import create_app
+
+    monkeypatch.setattr(ConfigManager(), "external_apps", {"/absent": "absent_external_app.web:blueprint"})
+    with caplog.at_level(logging.INFO):
+        client = create_app({"TESTING": True, "SECRET_KEY": "test-secret-key"}).test_client()
+
+    assert _events(caplog, "external_app.skipped") == [{
+        "app": "system", "event": "external_app.skipped", "ip": None, "user": None,
+        "package": "absent_external_app", "prefix": "/absent", "reason": "not_installed",
+    }]
+    assert client.get("/absent/").status_code == 404
+    assert client.get("/privacy").status_code == 200
+
+
 def test_infer_is_served_publicly_under_its_prefix_without_nabicat_ui(client, caplog):
+    pytest.importorskip("infer.web")
     with caplog.at_level(logging.INFO):
         response = client.get("/infer/?comparison=scroll-story")
 

@@ -539,8 +539,10 @@ class ConfigManager:
         self.session_cookie_name = "session"
         self.debug_session_cookie_name = "session_debug"
         self.site_url = getenv("SITE_URL") or "https://nabicat.site"
-        # URL prefix of the INfer external app (a separate package, see AGENTS.md).
-        self.infer_url_prefix = "/infer"
+        # External apps (separate packages, see AGENTS.md): URL prefix ->
+        # "module:attribute" of the app's Flask Blueprint. Apps that are not
+        # installed are skipped.
+        self.external_apps = {"/infer": "infer.web:blueprint"}
         # Remote MCP endpoint for AI assistant custom connectors (Claude, ChatGPT).
         self.mcp_url_prefix = "/mcp"
         self.mcp_server_name = "nabicat"

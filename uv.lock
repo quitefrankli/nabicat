@@ -596,7 +596,6 @@ dependencies = [
     { name = "flask-wtf" },
     { name = "gitpython" },
     { name = "gunicorn" },
-    { name = "infer" },
     { name = "markupsafe" },
     { name = "packaging" },
     { name = "pandas" },
@@ -622,6 +621,9 @@ dev = [
     { name = "ruff" },
     { name = "tomlkit" },
 ]
+external = [
+    { name = "infer" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -639,7 +641,6 @@ requires-dist = [
     { name = "flask-wtf", specifier = ">=1.2.0" },
     { name = "gitpython", specifier = ">=3.2.1" },
     { name = "gunicorn", specifier = "==23.0.0" },
-    { name = "infer", git = "https://github.com/quitefrankli/infer" },
     { name = "markupsafe", specifier = "==3.0.2" },
     { name = "packaging", specifier = "==24.2" },
     { name = "pandas", specifier = "==2.2.3" },
@@ -665,6 +666,7 @@ dev = [
     { name = "ruff", specifier = ">=0.14.0" },
     { name = "tomlkit", specifier = ">=0.13.3" },
 ]
+external = [{ name = "infer", git = "https://github.com/quitefrankli/infer" }]
 
 [[package]]
 name = "narwhals"
