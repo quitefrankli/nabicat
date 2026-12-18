@@ -1,5 +1,12 @@
 <nav class="sidebar loft-sidebar p-3" aria-label="Loft posts">
     <div class="tree-nav">
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('.new_post') }}"
+           class="tree-post tree-new-post d-block py-1 px-2 mb-2 rounded text-decoration-none {% if request.endpoint == 'loft.new_post' %}active{% endif %}">
+            <i class="bi bi-plus-lg me-2"></i>
+            <span class="post-title">New post</span>
+        </a>
+        {% endif %}
         {% for project in posts_by_project %}
         <div class="tree-item">
             <div class="tree-project d-flex align-items-center py-2 px-2 rounded {% if project_name == project.name %}active{% endif %}"

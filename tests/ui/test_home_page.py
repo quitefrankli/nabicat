@@ -48,11 +48,6 @@ def test_all_app_cards_clickable(logged_in_page, test_server):
         expect(link).to_have_attribute("href", path)
 
 
-def test_crosswords_visible_for_admin(logged_in_page, test_server):
-    """Test that Crosswords is visible for admin user."""
-    expect(logged_in_page.locator("text=Crosswords")).to_be_visible()
-
-
 def test_loft_uses_custom_icon(logged_in_page, test_server):
     expect(logged_in_page.locator(".app-icon-loft img.app-icon-image")).to_be_visible()
 
@@ -102,7 +97,6 @@ def test_admin_only_apps_hidden_for_non_admin(page, test_server):
     
     # Verify public/private apps are still available.
     expect(page.locator("text=Todoist")).to_be_visible()
-    expect(page.locator("text=Crosswords")).to_be_visible()
 
     # Verify admin-only apps are not disclosed on the homepage.
     for app_name in ["Proxy", "Dev"]:

@@ -7,7 +7,6 @@ from web_app.config import ConfigManager
 
 def register_all_blueprints(app):
     from web_app.qread import qread_api
-    from web_app.crosswords import crosswords_api
     from web_app.todoist import todoist_api
     from web_app.tubio import tubio_api
     from web_app.metrics import metrics_api
@@ -27,7 +26,6 @@ def register_all_blueprints(app):
     blueprints = [
         qread_api,
         todoist_api,
-        crosswords_api,
         tubio_api,
         metrics_api,
         account_api,

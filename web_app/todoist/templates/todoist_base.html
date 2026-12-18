@@ -16,6 +16,12 @@
       <span>Completed</span>
     </a>
   </li>
+  <li class="nav-item mx-1">
+    <a class="nav-link {{'active' if active == 'Velocity' else ''}} d-flex align-items-center gap-2" href="{{ url_for('todoist_api.visualise_goal_velocity') }}">
+      <i class="bi bi-speedometer2"></i>
+      <span>Velocity</span>
+    </a>
+  </li>
 {% endblock %}
 
 {% block scripts %}

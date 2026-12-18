@@ -27,7 +27,6 @@ class RateLimitConfig:
     api_token: str = "5 per minute"
     api_handshake: str = "10 per minute"
     oauth_token: str = "10 per minute"
-    crossword_generate: str = "20 per hour"
     # Failed password checks, counted across every login route. A username is
     # refused after too many failures, and so is an IP (set higher, since
     # people can share one).
@@ -301,25 +300,6 @@ class DevConfig:
     map_geo_batch_size: int = 100
     map_max_ips: int = 500
     map_geo_url: str = "http://ip-api.com/batch"
-
-
-@dataclass
-class CrosswordsConfig:
-    # Provider-agnostic capability tier; LLMConfig.model_for() resolves it
-    # to a concrete model for the active api_source.
-    llm_tier: str = "medium"  # weak | medium | strong
-    word_count: int = 7
-    min_placed_words: int = 3
-    llm_generation_max_tokens: int = 1024
-    llm_generation_timeout_s: float = 20.0
-    llm_theme_check_max_tokens: int = 4
-    llm_theme_check_timeout_s: float = 10.0
-    default_theme: str = "cats"
-    default_difficulty: int = 2
-    difficulty_min: int = 1
-    difficulty_max: int = 5
-    theme_min_len: int = 2
-    theme_max_len: int = 13
 
 
 @dataclass
@@ -763,7 +743,6 @@ class ConfigManager:
         self.cache_service_worker_prefix = "nabicat-cache-"
         self.cache_versioned_static_path_prefixes = (
             "/static/",
-            "/crosswords/static/",
             "/dev/static/",
             "/file_store/static/",
             "/loft/static/",
@@ -814,7 +793,6 @@ class ConfigManager:
         self.encryption = EncryptionConfig(lambda: self.save_data_path, lambda: self.debug_mode)
         self.gpt_actions = GPTActionsConfig()
         self.dev = DevConfig()
-        self.crosswords = CrosswordsConfig()
         self.loft = LoftConfig()
         self.file_store = FileStoreConfig()
         self.proxy = ProxyConfig()

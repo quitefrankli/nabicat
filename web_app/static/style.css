@@ -684,10 +684,6 @@ h6 {
   background: linear-gradient(135deg, #4A7C59 0%, #6B9E78 100%);
 }
 
-.app-icon-crosswords {
-  background: linear-gradient(135deg, #8B7355 0%, #A0826D 100%);
-}
-
 .app-icon-simulations {
   background: linear-gradient(135deg, #5B8FB9 0%, var(--hw-sage) 100%);
 }
@@ -972,17 +968,8 @@ h6 {
   }
 }
 
-/* On mobile, keep the actions dropdown panel at its natural width and
-   pin it to the right edge so the trigger button can stay compact. */
+/* Keep the Login/Logout button compact in the collapsed mobile navbar. */
 @media (max-width: 991.98px) {
-  .navbar .actions-dropdown {
-    width: auto;
-    min-width: 12rem;
-    right: 0;
-    left: auto;
-  }
-
-  /* Equalise Actions and Login/Logout button widths. */
   .navbar .nav-action-btn {
     width: 8.5rem;
     justify-content: center;

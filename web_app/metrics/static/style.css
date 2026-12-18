@@ -229,3 +229,23 @@
   background: var(--hw-coral);
   color: white;
 }
+
+.metric-new-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 1rem;
+  border: 2px dashed var(--hw-border);
+  border-radius: var(--hw-radius-lg);
+  background: none;
+  color: var(--hw-text-secondary);
+  font-weight: 600;
+  transition: border-color var(--hw-transition-fast), color var(--hw-transition-fast);
+}
+
+.metric-new-card:hover,
+.metric-new-card:focus-visible {
+  border-color: var(--hw-sage);
+  color: var(--hw-forest);
+}

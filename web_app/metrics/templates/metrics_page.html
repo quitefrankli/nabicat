@@ -37,15 +37,7 @@
 </div>
 {% endmacro %}
 
-{% block actions_menu %}
-<li>
-    <button type="button" class="btn btn-outline-primary w-100" data-bs-toggle="modal" data-bs-target="#newMetricModal">
-        New Metric
-    </button>
-</li>
-{% endblock %}
-
-{% block actions_modal %}
+{% block modals %}
 <!-- New Metric Modal -->
 <div class="modal fade" id="newMetricModal" tabindex="-1" aria-labelledby="newMetricModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
@@ -453,7 +445,11 @@
     </div>
     {% endfor %}
 
-    {% if not metrics %}
+    {% if metrics %}
+    <button type="button" class="metric-new-card mb-4" data-bs-toggle="modal" data-bs-target="#newMetricModal">
+        <i class="bi bi-plus-lg me-2"></i>New metric
+    </button>
+    {% else %}
     <div class="text-center py-5">
         <div class="mb-4">
             <i class="bi bi-graph-up text-muted metric-empty-icon"></i>

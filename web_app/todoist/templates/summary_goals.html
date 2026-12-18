@@ -296,7 +296,7 @@
 {% endfor %}
 
 <!-- Modals -->
-{% block actions_modal %}
+{% block modals %}
 {% for dated_goal_block in dated_goal_blocks %}
     {% for goal in dated_goal_block[1] %}
     {{ render_goal_modals(goal, all_goals) }}

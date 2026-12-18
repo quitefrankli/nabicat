@@ -549,6 +549,10 @@ input[type="file"].form-control:hover {
 .file-store-toolbar, .file-store-actions, .file-breadcrumb, .directory-item, .directory-actions, .gallery-density { display: flex; align-items: center; }
 .file-store-toolbar { justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .file-store-actions, .directory-actions { gap: .5rem; }
+.file-store-actions { margin-left: auto; }
+.file-store-action { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border: 1px solid transparent; border-radius: var(--hw-radius-md); background: none; color: var(--hw-forest); font-size: 1.15rem; transition: background-color var(--hw-transition-fast), border-color var(--hw-transition-fast); }
+.file-store-action:hover, .file-store-action:focus-visible { background: rgba(255,255,255,.8); border-color: var(--hw-border); }
+.gallery-density + .file-store-actions { margin-left: 0; }
 .gallery-density { gap: .5rem; margin-left: auto; color: var(--hw-text-secondary); }
 .gallery-density input { min-width: 8rem; accent-color: var(--hw-sage-dark); }
 .gallery-density output { min-width: 5.5rem; color: var(--hw-text-secondary); font-variant-numeric: tabular-nums; }
@@ -580,4 +584,4 @@ input[type="file"].form-control:hover {
   .directory-actions { grid-column: 2; justify-self: end; }
   .directory-actions .btn { display: inline-flex; align-items: center; justify-content: center; min-width: 2.5rem; min-height: 2.5rem; }
 }
-@media (max-width: 768px) { .file-store-shell { padding: 0 1rem; } .file-store-toolbar { align-items: flex-start; flex-direction: column; } .gallery-density { width: 100%; margin-left: 0; } .gallery-density input { flex: 1; } .directory-item { padding: .65rem; } .directory-actions { gap: .3rem; } #imageModal .modal-dialog { width: 100%; max-width: none; height: 100%; min-height: 100%; margin: 0; } #imageModal .modal-content { height: 100vh; height: 100svh; border: 0; border-radius: 0; } #imageModal .modal-body { height: 100%; padding: 0; } #imageModal #modalImage { max-height: 100%; } .image-preview-close { top: calc(0.75rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); } }
+@media (max-width: 768px) { .file-store-shell { padding: 0 1rem; } .file-store-toolbar { flex-wrap: wrap; gap: .5rem; } .gallery-density { order: 1; width: 100%; margin-left: 0; } .gallery-density + .file-store-actions { margin-left: auto; } .gallery-density input { flex: 1; } .directory-item { padding: .65rem; } .directory-actions { gap: .3rem; } #imageModal .modal-dialog { width: 100%; max-width: none; height: 100%; min-height: 100%; margin: 0; } #imageModal .modal-content { height: 100vh; height: 100svh; border: 0; border-radius: 0; } #imageModal .modal-body { height: 100%; padding: 0; } #imageModal #modalImage { max-height: 100%; } .image-preview-close { top: calc(0.75rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); } }

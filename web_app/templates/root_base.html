@@ -57,8 +57,8 @@
     </div>
 
     <div class="p-3 p-lg-4">
-      <div id="app-actions-modals">
-        {% block actions_modal %}{% endblock %}
+      <div id="app-modals">
+        {% block modals %}{% endblock %}
       </div>
       
       <!-- Navigation -->
@@ -85,19 +85,6 @@
             </ul>
             
             <div class="d-flex flex-column flex-lg-row gap-2 align-items-end align-items-lg-center">
-              <!-- Actions Dropdown -->
-              <div class="dropdown">
-                <button class="btn btn-outline-primary dropdown-toggle d-flex align-items-center gap-2 nav-action-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                  <i class="bi bi-grid-3x3-gap-fill"></i>
-                  <span>Actions</span>
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end actions-dropdown">
-                  {% block actions_menu %}
-                  <li><span class="dropdown-item-text text-muted fst-italic">No actions available</span></li>
-                  {% endblock %}
-                </ul>
-              </div>
-              
               <!-- Login/Logout -->
               {% if current_user.is_authenticated %}
                 <form action="/account/logout" method="post" class="d-inline-flex">

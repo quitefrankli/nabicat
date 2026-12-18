@@ -16,12 +16,3 @@
   {{ super() }}
 </div>
 {% endblock %}
-
-{% block page_actions %}
-  <li>
-    <a class="dropdown-item d-flex align-items-center gap-2" href="{{ url_for('loft.new_post') }}">
-      <i class="bi bi-plus-lg text-success"></i>
-      <span>New post</span>
-    </a>
-  </li>
-{% endblock %}
