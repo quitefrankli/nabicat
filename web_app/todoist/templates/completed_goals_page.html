@@ -2,13 +2,7 @@
 
 {% set active = 'Completed' %}
 
-{% block actions_menu %}
-<li>
-	<a class="btn btn-outline-primary w-100" href="/todoist/visualise/goal_velocity">Goal Velocity</a>
-</li>
-{% endblock %}
-
-{% block actions_modal %}
+{% block modals %}
 <!-- New Goal Modal -->
 <div class="modal fade" id="newGoalModal" tabindex="-1" aria-labelledby="newGoalModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">

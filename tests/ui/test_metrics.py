@@ -13,12 +13,7 @@ def test_metrics_page_loads(metrics_page):
     expect(metrics_page).to_have_title("Metrics")
 
 
-def test_actions_dropdown(metrics_page):
-    """Test that Actions dropdown is present."""
-    expect(metrics_page.locator("button:has-text('Actions')")).to_be_visible()
-
-
-def test_new_metric_button_present(metrics_page):
-    """Test that New Metric button is available in actions dropdown."""
-    metrics_page.click("button:has-text('Actions')")
-    expect(metrics_page.locator("button", has_text="New Metric")).to_be_visible()
+def test_new_metric_button_opens_dialog(metrics_page):
+    """Test that the in-page New Metric action opens its dialog."""
+    metrics_page.locator("button[data-bs-target='#newMetricModal']").first.click()
+    expect(metrics_page.locator("#newMetricModal")).to_be_visible()

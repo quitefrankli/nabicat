@@ -288,12 +288,12 @@ async function refreshTodoistPage(url, options = {}) {
 
 	const nextDocument = new DOMParser().parseFromString(await response.text(), 'text/html');
 	const nextMain = nextDocument.getElementById('app-main-content');
-	const nextModals = nextDocument.getElementById('app-actions-modals');
+	const nextModals = nextDocument.getElementById('app-modals');
 	const nextFlash = nextDocument.getElementById('app-flash-messages');
 	if (!nextMain || !nextModals || !nextFlash) throw new Error('The updated goals could not be displayed.');
 
 	document.getElementById('app-main-content').replaceWith(nextMain);
-	document.getElementById('app-actions-modals').replaceWith(nextModals);
+	document.getElementById('app-modals').replaceWith(nextModals);
 	document.getElementById('app-flash-messages').replaceWith(nextFlash);
 	document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
 	document.body.classList.remove('modal-open');

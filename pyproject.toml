@@ -32,7 +32,6 @@ dependencies = [
     "audioop-lts>=0.2.2; python_version >= \"3.13\"",
     "pillow>=13.0.0",
     "pillow-heif>=0.18.0",
-    "infer @ git+https://github.com/quitefrankli/infer",
 ]
 
 [project.scripts]
@@ -51,6 +50,9 @@ dev = [
     "fakeredis>=2.37.0",
     "pytest-playwright>=0.7.0",
     "ruff>=0.14.0",
+]
+external = [
+    "infer @ git+https://github.com/quitefrankli/infer",
 ]
 
 [tool.ruff.lint]

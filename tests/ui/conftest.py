@@ -33,7 +33,7 @@ def logged_in_page(page, test_server):
     # Visiting the homepage triggers the app's debug-mode admin auto-login.
     page.goto(test_server)
     page.wait_for_load_state("networkidle")
-    assert page.locator("a:has-text('Logout')").is_visible()
+    assert page.locator("button:has-text('Logout')").is_visible()
 
     yield page
 
@@ -67,13 +67,5 @@ def tubio_page(logged_in_page, test_server):
 def file_store_page(logged_in_page, test_server):
     """Navigate to File Store page."""
     logged_in_page.goto(f"{test_server}/file_store")
-    logged_in_page.wait_for_load_state("networkidle")
-    yield logged_in_page
-
-
-@pytest.fixture
-def crosswords_page(logged_in_page, test_server):
-    """Navigate to Crosswords page (admin only)."""
-    logged_in_page.goto(f"{test_server}/crosswords")
     logged_in_page.wait_for_load_state("networkidle")
     yield logged_in_page

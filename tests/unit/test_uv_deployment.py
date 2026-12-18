@@ -83,7 +83,7 @@ elif name == "sudo":
     )
     calls = [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
     stop = calls.index(["sudo", "systemctl", "stop", "nabicat.service"])
-    sync = calls.index(["uv", "sync", "--locked", "--no-dev", "--managed-python"])
+    sync = calls.index(["uv", "sync", "--locked", "--no-dev", "--group", "external", "--managed-python"])
     reset = calls.index(["git", "reset", "--hard", "candidate"])
     assert stop < reset < sync
     rewrites = (tmp_path / "uv_git_rewrites").read_text().splitlines()
@@ -102,7 +102,7 @@ elif name == "sudo":
     if failure:
         assert (tmp_path / "revision").read_text() == "previous"
         assert (units / "nabicat.service").read_text() == "original nabicat.service"
-        assert calls.count(["uv", "sync", "--locked", "--no-dev", "--managed-python"]) == 2
+        assert calls.count(["uv", "sync", "--locked", "--no-dev", "--group", "external", "--managed-python"]) == 2
         assert "rollback recovered previous" in result.stdout
     else:
         assert str(binaries / "gunicorn") in (units / "nabicat.service").read_text()

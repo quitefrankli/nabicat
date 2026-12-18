@@ -53,7 +53,7 @@ def test_apps_are_local_without_package_dependencies():
 
 def test_deployment_uses_isolated_locked_runtime():
     script = Path("update_server.sh").read_text()
-    assert 'uv sync --locked --no-dev --managed-python' in script
+    assert 'uv sync --locked --no-dev --group external --managed-python' in script
     assert 'miniforge' not in script
     assert 'pip install' not in script
     assert 'PYTHON_BIN="${PROJECT_DIR}/.venv/bin/python"' in script

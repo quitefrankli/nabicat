@@ -480,7 +480,7 @@ class TestFileStoreRoutes:
 
         assert response.status_code == 200
         assert b'file1.txt' in response.data
-        assert b'file-store-actions' not in response.data
+        assert b'data-bs-target="#uploadModal"' in response.data
         assert b'class="btn btn-outline-secondary btn-sm move-button"' not in response.data
         assert b'Delete file' not in response.data
         assert b'id="galleryColumns"' not in response.data

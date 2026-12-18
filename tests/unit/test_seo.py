@@ -44,7 +44,6 @@ def test_sitemap_lists_public_pages_and_loft_posts(client, loft_posts):
     body = response.get_data(as_text=True)
     assert "<loc>https://nabicat.site/</loc>" in body
     assert "<loc>https://nabicat.site/loft/journal/first-post/</loc>" in body
-    assert "<loc>https://nabicat.site/crosswords/</loc>" in body
     assert "<loc>https://nabicat.site/simulations/game-of-life</loc>" in body
     assert "/metrics/" not in body
 
@@ -62,11 +61,11 @@ def test_robots_txt_allows_crawlers_and_advertises_sitemap(client):
 
 
 def test_public_pages_render_seo_metadata(client):
-    response = client.get("/crosswords/")
+    response = client.get("/simulations/")
 
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    assert "<title>Crosswords - NabiCat</title>" in body
-    assert '<meta name="description" content="Generate and play compact themed crossword puzzles on NabiCat.">' in body
-    assert '<link rel="canonical" href="http://localhost/crosswords/">' in body
-    assert '<meta property="og:title" content="Crosswords - NabiCat">' in body
+    assert "<title>Simulations - NabiCat</title>" in body
+    assert '<meta name="description" content="Explore interactive browser simulations and experiments on NabiCat.">' in body
+    assert '<link rel="canonical" href="http://localhost/simulations/">' in body
+    assert '<meta property="og:title" content="Simulations - NabiCat">' in body

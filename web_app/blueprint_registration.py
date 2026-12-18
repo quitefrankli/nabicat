@@ -1,13 +1,16 @@
+import importlib
+import logging
+
 import flask
 import flask_login
 from flask import request
 
 from web_app.config import ConfigManager
+from web_app.logging_utils import log_event
 
 
 def register_all_blueprints(app):
     from web_app.qread import qread_api
-    from web_app.crosswords import crosswords_api
     from web_app.todoist import todoist_api
     from web_app.tubio import tubio_api
     from web_app.metrics import metrics_api
@@ -22,12 +25,10 @@ def register_all_blueprints(app):
     from web_app.todoist.api import actions_api
     from web_app.encryption.routes import encryption_api
     from web_app.mcp import mcp_api
-    from infer.web import blueprint as infer_blueprint
 
     blueprints = [
         qread_api,
         todoist_api,
-        crosswords_api,
         tubio_api,
         metrics_api,
         account_api,
@@ -47,8 +48,25 @@ def register_all_blueprints(app):
     for blueprint in blueprints:
         app.register_blueprint(blueprint)
 
-    # External apps own their UI and choose no prefix themselves.
-    app.register_blueprint(infer_blueprint, url_prefix=ConfigManager().infer_url_prefix)
+    register_external_apps(app)
+
+
+def register_external_apps(app):
+    """Mount each installed external app; they own their UI and choose no prefix themselves."""
+    for prefix, target in ConfigManager().external_apps.items():
+        module_name, attribute = target.split(":")
+        package = module_name.partition(".")[0]
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as error:
+            if error.name != package:
+                raise
+            log_event(
+                "system", "external_app.skipped", level=logging.WARNING,
+                package=package, prefix=prefix, reason="not_installed",
+            )
+            continue
+        app.register_blueprint(getattr(module, attribute), url_prefix=prefix)
 
 
 def register_app_name(blueprint, name: str) -> None:

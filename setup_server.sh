@@ -57,7 +57,7 @@ function run_server_side()
 		GIT_CONFIG_COUNT=1 \
 			GIT_CONFIG_KEY_0="url.https://x-access-token:${token}@github.com/quitefrankli/.insteadOf" \
 			GIT_CONFIG_VALUE_0="https://github.com/quitefrankli/" \
-			uv sync --locked --no-dev --managed-python
+			uv sync --locked --no-dev --group external --managed-python
 		set -x
 		deno_version=$(.venv/bin/python -c 'from web_app.config import ConfigManager; print(ConfigManager().deno_version)')
 		curl --fail --silent --show-error --location https://deno.land/install.sh | DENO_INSTALL="${RUNTIME_DIR}/deno" sh -s -- "$deno_version" --no-modify-path

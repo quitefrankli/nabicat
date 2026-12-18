@@ -27,7 +27,6 @@ class RateLimitConfig:
     api_token: str = "5 per minute"
     api_handshake: str = "10 per minute"
     oauth_token: str = "10 per minute"
-    crossword_generate: str = "20 per hour"
     # Failed password checks, counted across every login route. A username is
     # refused after too many failures, and so is an IP (set higher, since
     # people can share one).
@@ -304,25 +303,6 @@ class DevConfig:
 
 
 @dataclass
-class CrosswordsConfig:
-    # Provider-agnostic capability tier; LLMConfig.model_for() resolves it
-    # to a concrete model for the active api_source.
-    llm_tier: str = "medium"  # weak | medium | strong
-    word_count: int = 7
-    min_placed_words: int = 3
-    llm_generation_max_tokens: int = 1024
-    llm_generation_timeout_s: float = 20.0
-    llm_theme_check_max_tokens: int = 4
-    llm_theme_check_timeout_s: float = 10.0
-    default_theme: str = "cats"
-    default_difficulty: int = 2
-    difficulty_min: int = 1
-    difficulty_max: int = 5
-    theme_min_len: int = 2
-    theme_max_len: int = 13
-
-
-@dataclass
 class LoftConfig:
     quitefrankli_slug: str = "quitefrankli"
     # A gallery page loads many assets at once.
@@ -559,8 +539,10 @@ class ConfigManager:
         self.session_cookie_name = "session"
         self.debug_session_cookie_name = "session_debug"
         self.site_url = getenv("SITE_URL") or "https://nabicat.site"
-        # URL prefix of the INfer external app (a separate package, see AGENTS.md).
-        self.infer_url_prefix = "/infer"
+        # External apps (separate packages, see AGENTS.md): URL prefix ->
+        # "module:attribute" of the app's Flask Blueprint. Apps that are not
+        # installed are skipped.
+        self.external_apps = {"/infer": "infer.web:blueprint"}
         # Remote MCP endpoint for AI assistant custom connectors (Claude, ChatGPT).
         self.mcp_url_prefix = "/mcp"
         self.mcp_server_name = "nabicat"
@@ -763,7 +745,6 @@ class ConfigManager:
         self.cache_service_worker_prefix = "nabicat-cache-"
         self.cache_versioned_static_path_prefixes = (
             "/static/",
-            "/crosswords/static/",
             "/dev/static/",
             "/file_store/static/",
             "/loft/static/",
@@ -814,7 +795,6 @@ class ConfigManager:
         self.encryption = EncryptionConfig(lambda: self.save_data_path, lambda: self.debug_mode)
         self.gpt_actions = GPTActionsConfig()
         self.dev = DevConfig()
-        self.crosswords = CrosswordsConfig()
         self.loft = LoftConfig()
         self.file_store = FileStoreConfig()
         self.proxy = ProxyConfig()

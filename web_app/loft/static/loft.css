@@ -101,6 +101,9 @@
 .tree-post:hover {
     color: var(--hw-text-primary);
 }
+.tree-new-post {
+    color: var(--hw-text-secondary);
+}
 .tree-post.active {
     color: var(--hw-coral);
     font-weight: 700;

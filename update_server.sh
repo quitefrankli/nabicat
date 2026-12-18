@@ -45,7 +45,7 @@ install_runtime_requirements() {
     GIT_CONFIG_COUNT=1 \
         GIT_CONFIG_KEY_0="url.https://x-access-token:${token}@github.com/quitefrankli/.insteadOf" \
         GIT_CONFIG_VALUE_0="https://github.com/quitefrankli/" \
-        uv sync --locked --no-dev --managed-python
+        uv sync --locked --no-dev --group external --managed-python
 }
 
 mapfile -t HOST_CONFIG < <("$PYTHON_BIN" - <<'PY'

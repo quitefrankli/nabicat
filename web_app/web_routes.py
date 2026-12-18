@@ -217,7 +217,6 @@ def sitemap():
         url_for('home'),
         url_for('privacy'),
         url_for('loft.index'),
-        url_for('crosswords.index'),
         url_for('simulations_api.index'),
         url_for('simulations_api.game_of_life'),
         url_for('simulations_api.astar'),
