@@ -1001,14 +1001,6 @@ h6 {
   }
 }
 
-/* Keep the Login/Logout button compact in the collapsed mobile navbar. */
-@media (max-width: 991.98px) {
-  .navbar .nav-action-btn {
-    width: 8.5rem;
-    justify-content: center;
-  }
-}
-
 /* ============================================
    Status pages (e.g. rate limited)
    ============================================ */

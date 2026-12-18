@@ -196,8 +196,15 @@
         </div>
       {% endif %}
 
-      {% if current_user.is_authenticated %}
       <div class="home-account-links">
+        {% if current_user.is_authenticated %}
+        <form action="/account/logout" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="home-account-link">
+            <i class="bi bi-box-arrow-right"></i>Logout
+          </button>
+        </form>
+        <span aria-hidden="true">·</span>
         <form action="/account/oauth/revoke" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="home-account-link">
@@ -208,8 +215,12 @@
         <a class="home-account-link home-account-link-danger" href="/account/delete">
           <i class="bi bi-person-x"></i>Delete account
         </a>
+        {% else %}
+        <a class="home-account-link" href="/account/login">
+          <i class="bi bi-box-arrow-in-right"></i>Login
+        </a>
+        {% endif %}
       </div>
-      {% endif %}
     </div>
   </div>
 </div>
