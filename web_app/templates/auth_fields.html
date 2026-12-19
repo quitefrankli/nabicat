@@ -1,0 +1,41 @@
+{% macro username_field(label, value='', hint='') %}
+<div class="mb-4">
+  <label for="username" class="form-label d-flex align-items-center gap-2">
+    <i class="bi bi-person text-muted"></i>
+    {{ label }}
+  </label>
+  <input type="text"
+         class="form-control form-control-lg"
+         id="username"
+         name="username"
+         value="{{ value }}"
+         autocomplete="username"
+         autocapitalize="none"
+         spellcheck="false"
+         {% if hint %}aria-describedby="username-hint"{% endif %}
+         required>
+  {% if hint %}<div id="username-hint" class="form-text">{{ hint }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro password_field(label, autocomplete, hint='') %}
+<div class="mb-4">
+  <label for="password" class="form-label d-flex align-items-center gap-2">
+    <i class="bi bi-lock text-muted"></i>
+    {{ label }}
+  </label>
+  <div class="auth-password">
+    <input type="password"
+           class="form-control form-control-lg"
+           id="password"
+           name="password"
+           autocomplete="{{ autocomplete }}"
+           {% if hint %}aria-describedby="password-hint"{% endif %}
+           required>
+    <button type="button" class="auth-password-toggle" data-show-password="password">
+      <span data-show-password-label>Show</span><span class="visually-hidden"> password</span>
+    </button>
+  </div>
+  {% if hint %}<div id="password-hint" class="form-text">{{ hint }}</div>{% endif %}
+</div>
+{% endmacro %}

@@ -94,11 +94,11 @@ def test_admin_only_apps_hidden_for_non_admin(page, test_server):
     username = f"ui_non_admin_{int(time.time() * 1000)}"
     password = "testpass123"
 
-    page.goto(f"{test_server}/account/login")
+    page.goto(f"{test_server}/account/register")
     page.wait_for_load_state("networkidle")
     page.fill("input#username", username)
     page.fill("input#password", password)
-    page.click("button:has-text('Create Account')")
+    page.click("button:has-text('Create account')")
     page.wait_for_url(f"{test_server}/apps", timeout=10000)
     page.wait_for_load_state("networkidle")
     

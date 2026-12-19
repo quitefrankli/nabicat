@@ -1,0 +1,39 @@
+{% extends "root_base.html" %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='show-password.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+  <div class="row justify-content-center align-items-center auth-page-row">
+    <div class="col-12 col-md-8 col-lg-5">
+
+      <div class="card border-0 shadow-lg auth-card">
+        <div class="card-body p-4 p-md-5">
+          <div class="text-center mb-4">
+            <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3 auth-icon auth-icon-sage">
+              <i class="bi {% block auth_icon %}bi-person-circle{% endblock %} text-white auth-icon-lg"></i>
+            </div>
+            <h2 class="text-forest mb-1">{% block auth_heading %}{% endblock %}</h2>
+            <p class="text-muted small mb-0">{% block auth_lead %}{% endblock %}</p>
+          </div>
+
+          <form method="post" action="{% block auth_action %}{% endblock %}">
+            {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+            {% block auth_fields %}{% endblock %}
+          </form>
+
+          <p class="text-center mt-4 mb-0">{% block auth_alternative %}{% endblock %}</p>
+        </div>
+      </div>
+
+      <p class="text-center text-muted mt-4 small">
+        <i class="bi bi-shield-check me-1"></i>
+        Secure login with encrypted connection
+      </p>
+
+    </div>
+  </div>
+</div>
+{% endblock %}

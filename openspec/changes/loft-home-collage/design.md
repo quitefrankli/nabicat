@@ -52,7 +52,13 @@ A topic page's pieces come straight from that project's `PostSummary` list, alre
 ### Contents card
 - **Markup:** a `<nav>` holding a list of links. The current page is marked with `aria-current="page"` and a marker-pen highlight. Dotted leaders run between name and count.
 - **Phones:** the card uses a `<details>`/`<summary>` element. It is folded by default and its summary names the current page, so it works without JavaScript and is keyboard-accessible. On desktop, CSS keeps it open and hides the summary's toggle.
-- **New post:** the entry for logged-in users links to `loft.new_post`.
+- **New post:** the entry for logged-in users links to `loft.new_post`. Visitors get "pin your own" instead, which links to the create-account page with the new-post page as its return address, so they skip the "Log in required" error. Both account forms carry the return address in a hidden field, so it survives failed attempts, and the links between the two pages keep it too. Anyone's public gallery post can appear in the collage; the owner chose this over limiting it to trusted users.
+
+### Separate sign-in and create-account pages
+- **Two pages:** `login.html` and `register.html` extend `auth_base.html` and share the field macros in `auth_fields.html`. One form with two buttons left newcomers facing "Welcome Back" with no sign that they could just make up a username.
+- **Mistakes:** a rejected registration renders the form again with status 400 instead of redirecting, which keeps the username without putting it in a URL or the session.
+- **Characters:** registration checks the values as typed. `from_req` drops accented letters, so "José" would have silently become "Jos".
+- **Rate limit:** the registration limit counts submissions only, not page views.
 
 ### Every Loft page sits on one board
 `loft_shell.html` holds the board: the scrapbook wrapper, cutouts, contents card and a `board` block. `loft_scrapbook.html`, `loft_post.html`, `loft_new.html` and `loft_edit_gallery.html` extend it, and the folder-tree `loft_sidebar.html` with its CSS and JavaScript is deleted, so Loft has one navigation component. Gallery posts lay their taped polaroids straight onto the kraft. Raw posts and the forms sit on a taped paper sheet, because their own content brings its own layout. The contents card works out what to mark from the page: `topic` on topic pages (`aria-current="page"`), `project_name` on post and edit pages (`aria-current="true"`, since the card is not linking to the page itself), and the endpoint for the front page and new-post page. It counts "everything" itself, so views pass only `posts_by_project`. On wide screens the card is sticky, which needs `overflow: clip` rather than `hidden` on the board.

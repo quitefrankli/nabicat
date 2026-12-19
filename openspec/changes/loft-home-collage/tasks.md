@@ -32,6 +32,11 @@
 - [x] 6.1 Add `loft_shell.html` and make the scrapbook, post, new-post and edit pages extend it. Mark the post's topic on the contents card, put raw posts and forms on paper sheets, restyle the gallery header and older/newer links in the scrapbook style, and delete `loft_sidebar.html` with its CSS and JavaScript. Verify on the debug server at desktop and 375px widths with real Loft data, and that the contents card stays in view while scrolling a long gallery.
 - [x] 6.2 Load lazy thumbnails with `gallery_image_concurrency` workers. Verify on the debug server that the front-page pictures load in under a second and that tests asserting the post page's contents card pass.
 
+## 7. Inviting visitors to post
+
+- [x] 7.1 Show "pin your own" on the contents card to visitors, leading through login or registration to the new-post page, and keep the return address through registration and failed attempts. Verify with an end-to-end test that a newcomer reaches the new-post page and that off-site return addresses are ignored.
+- [x] 7.2 Split signing in and creating an account into two linked pages, with the character rule, password reminder and "Show" button, and keep the username after a rejected registration. Verify with the same end-to-end test, the UI tests that register, and a walkthrough at desktop and 375px widths.
+
 ## Workflow follow-up
 
 - Archive the change after review, syncing `site-navigation` and `loft-posts` into `openspec/specs/`.

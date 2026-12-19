@@ -22,13 +22,17 @@
                 </a>
             </li>
             {% endfor %}
-            {% if current_user.is_authenticated %}
             <li>
+                {% if current_user.is_authenticated %}
                 <a class="loft-contents-link loft-contents-new" href="{{ url_for('loft.new_post') }}"{% if on_new_post %} aria-current="page"{% endif %}>
                     <i class="bi bi-plus-lg" aria-hidden="true"></i><span>new post</span>
                 </a>
+                {% else %}
+                <a class="loft-contents-link loft-contents-new" href="{{ url_for('account_api.register', next=url_for('loft.new_post')) }}">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i><span>pin your own</span>
+                </a>
+                {% endif %}
             </li>
-            {% endif %}
         </ul>
     </nav>
 </details>

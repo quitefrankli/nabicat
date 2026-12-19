@@ -1,82 +1,17 @@
-{% extends "root_base.html" %}
+{% extends "auth_base.html" %}
+{% import "auth_fields.html" as fields %}
 
-{% block content %}
-<div class="container">
-  <div class="row justify-content-center align-items-center auth-page-row">
-    <div class="col-12 col-md-6 col-lg-4">
-      
-      <!-- Login Card -->
-      <div class="card border-0 shadow-lg auth-card">
-        <div class="card-body p-4 p-md-5">
-          
-          <!-- Header -->
-          <div class="text-center mb-4">
-            <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3"
-                 class="auth-icon auth-icon-sage">
-              <i class="bi bi-person-circle text-white auth-icon-lg"></i>
-            </div>
-            <h2 class="text-forest mb-1">Welcome Back</h2>
-            <p class="text-muted small">Sign in to your {{ app_name }} account</p>
-          </div>
-          
-          <!-- Login Form -->
-          <form action="#" method="post">
-            <div class="mb-4">
-              <label for="username" class="form-label d-flex align-items-center gap-2">
-                <i class="bi bi-person text-muted"></i>
-                Username
-              </label>
-              <input type="text" 
-                     class="form-control form-control-lg" 
-                     id="username"
-                     name="username" 
-                     placeholder="Enter your username"
-                     required>
-            </div>
-            
-            <div class="mb-4">
-              <label for="password" class="form-label d-flex align-items-center gap-2">
-                <i class="bi bi-lock text-muted"></i>
-                Password
-              </label>
-              <input type="password" 
-                     class="form-control form-control-lg" 
-                     id="password"
-                     name="password" 
-                     placeholder="Enter your password"
-                     required>
-            </div>
-            
-            <div class="d-grid gap-3">
-              <button type="submit" class="btn btn-primary btn-lg d-flex align-items-center justify-content-center gap-2">
-                <i class="bi bi-box-arrow-in-right"></i>
-                Sign In
-              </button>
-              
-              <div class="position-relative text-center my-2">
-                <hr class="border-secondary opacity-25">
-                <span class="position-absolute top-50 start-50 translate-middle bg-white px-2 text-muted small">or</span>
-              </div>
-              
-              <button type="submit" 
-                      class="btn btn-outline-primary btn-lg d-flex align-items-center justify-content-center gap-2"
-                      formaction="{{ url_for('.register') }}">
-                <i class="bi bi-person-plus"></i>
-                Create Account
-              </button>
-            </div>
-          </form>
-          
-        </div>
-      </div>
-      
-      <!-- Footer Text -->
-      <p class="text-center text-muted mt-4 small">
-        <i class="bi bi-shield-check me-1"></i>
-        Secure login with encrypted connection
-      </p>
-      
-    </div>
-  </div>
-</div>
+{% block auth_heading %}Welcome back{% endblock %}
+{% block auth_lead %}Sign in to your {{ app_name }} account{% endblock %}
+{% block auth_action %}{{ url_for('.login') }}{% endblock %}
+
+{% block auth_fields %}
+{{ fields.username_field('Username') }}
+{{ fields.password_field('Password', autocomplete='current-password') }}
+<button type="submit" class="btn btn-primary btn-lg w-100 d-flex align-items-center justify-content-center gap-2">
+  <i class="bi bi-box-arrow-in-right"></i>
+  Sign in
+</button>
 {% endblock %}
+
+{% block auth_alternative %}New here? <a class="text-forest fw-semibold" href="{{ url_for('.register', next=next) }}">Create an account</a>{% endblock %}

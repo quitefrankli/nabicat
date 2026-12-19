@@ -17,6 +17,8 @@ from web_app.logging_utils import log_event
 
 account_api = Blueprint('account_api', __name__, url_prefix='/account')
 
+_VISIBLE_ASCII = re.compile(r'[!-~]+')
+
 def _is_local_path(url: str) -> bool:
     """Whether url is a same-site path, so redirecting to it after login is no open redirect.
 
@@ -27,15 +29,19 @@ def _is_local_path(url: str) -> bool:
         return False
     return url.startswith('/') and not url.startswith('//')
 
+def _return_address() -> str | None:
+    """The local page to go to after logging in, if the request names one."""
+    next_url = request.args.get('next') or request.form.get('next')
+    return next_url if next_url and _is_local_path(next_url) else None
+
 def get_default_redirect():
-    return flask.redirect(flask.url_for('.login'))
+    return flask.redirect(flask.url_for('.login', next=_return_address()))
 
 @account_api.route('/login', methods=["GET", "POST"])
 @limiter.limit(lambda: ConfigManager().rate_limits.login, methods=["POST"])
 def login():
-    next_url = request.args.get('next') or request.form.get('next')
     if request.method == "GET":
-        return render_template('login.html', next=next_url)
+        return render_template('login.html', next=_return_address())
     
     username = from_req('username')
     password = from_req('password')
@@ -59,9 +65,7 @@ def login():
             "account.login_succeeded",
             user=user,
         )
-        if next_url and _is_local_path(next_url):
-            return flask.redirect(next_url)
-        return flask.redirect(flask.url_for('apps'))
+        return flask.redirect(_return_address() or flask.url_for('apps'))
     else:
         log_event(
             "account",
@@ -202,47 +206,46 @@ def delete_account():
     flask.flash('Your account has been deleted', category='info')
     return flask.redirect(flask.url_for('home'))
 
-@account_api.route('/register', methods=["POST"])
-@limiter.limit(lambda: ConfigManager().rate_limits.register)
+def _register_page(username: str = ''):
+    return render_template('register.html', next=_return_address(), username=username)
+
+def _reject_registration(username: str, reason: str, message: str, *, log_username: bool = True):
+    """Show the form again with the username kept, so a mistake is easy to correct."""
+    log_event(
+        "account",
+        "account.registration_rejected",
+        level=logging.WARNING,
+        user=username if username and log_username else None,
+        reason=reason,
+    )
+    flask.flash(message, category='error')
+    return _register_page(username), 400
+
+@account_api.route('/register', methods=["GET", "POST"])
+@limiter.limit(lambda: ConfigManager().rate_limits.register, methods=["POST"])
 def register():
-    username = from_req('username')
-    password = from_req('password')
+    if request.method == "GET":
+        return _register_page()
+
+    # Read as typed: from_req drops accented letters, which would register a different name.
+    username = request.form.get('username', '')
+    password = request.form.get('password', '')
 
     if not username or not password:
-        log_event(
-            "account",
-            "account.registration_rejected",
-            level=logging.WARNING,
-            user=username or None,
-            reason="missing_credentials",
-        )
-        flask.flash('Username and password are required', category='error')
-        return get_default_redirect()
-    
-    # password regex for only visible ascii characters
-    validation_regex = re.compile(r'^[!-~]+$')
-    if not validation_regex.match(username) or not validation_regex.match(password):
-        log_event(
-            "account",
-            "account.registration_rejected",
-            level=logging.WARNING,
-            user=username or None,
-            reason="invalid_characters",
-        )
-        flask.flash('Username and password must only contain visible ascii characters', category='error')
-        return get_default_redirect()
+        return _reject_registration(username, "missing_credentials", 'Username and password are required')
+
+    for field, value in (('Username', username), ('Password', password)):
+        if not _VISIBLE_ASCII.fullmatch(value):
+            return _reject_registration(
+                username, "invalid_characters",
+                f"{field} can't contain spaces or accented letters", log_username=False,
+            )
 
     with DataInterface().edit_users() as users:
         if username in users:
-            log_event(
-                "account",
-                "account.registration_rejected",
-                level=logging.WARNING,
-                user=username,
-                reason="already_exists",
+            return _reject_registration(
+                username, "already_exists", 'That username is taken. Please pick another.'
             )
-            flask.flash('User already exists', category='error')
-            return get_default_redirect()
 
         new_user = DataInterface().generate_new_user(username, password)
         users.add(new_user)
@@ -250,4 +253,4 @@ def register():
 
     flask_login.login_user(new_user, remember=True)
 
-    return flask.redirect(flask.url_for('apps'))
+    return flask.redirect(_return_address() or flask.url_for('apps'))

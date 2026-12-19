@@ -8,10 +8,10 @@ pytest.importorskip("playwright")
 
 
 def _register(page, test_server, username):
-    page.goto(f"{test_server}/account/login")
+    page.goto(f"{test_server}/account/register")
     page.fill("#username", username)
     page.fill("#password", "testpass123")
-    page.click("button:has-text('Create Account')")
+    page.click("button:has-text('Create account')")
     page.wait_for_url(f"{test_server}/apps")
     page.wait_for_load_state("networkidle")
 

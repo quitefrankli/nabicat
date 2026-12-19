@@ -16,7 +16,7 @@ Loft's front page SHALL be served at `/` as the home collage with a contents car
 - **THEN** they are redirected to `/`
 
 ### Requirement: Contents card
-Every Loft page (the front page, topic pages, post pages and the new-post and edit pages) SHALL show a contents card listing "everything", which leads to `/`, and each topic that has at least one post listed for the viewer, alphabetically, with the number of such posts. The page being shown SHALL be marked; on a post or edit page, the post's topic SHALL be marked. Logged-in users SHALL also find an entry for creating a post.
+Every Loft page (the front page, topic pages, post pages and the new-post and edit pages) SHALL show a contents card listing "everything", which leads to `/`, and each topic that has at least one post listed for the viewer, alphabetically, with the number of such posts. The page being shown SHALL be marked; on a post or edit page, the post's topic SHALL be marked.
 
 #### Scenario: Topic with only restricted posts
 - **WHEN** an anonymous visitor opens `/` and a topic holds only restricted posts
@@ -30,9 +30,16 @@ Every Loft page (the front page, topic pages, post pages and the new-post and ed
 - **WHEN** a visitor opens a post in topic `cats`
 - **THEN** the contents card is shown with `cats` marked
 
+### Requirement: Posting from the contents card
+The contents card SHALL offer creating a post. Logged-in users SHALL go straight to the new-post page; anonymous visitors SHALL be led to the create-account page first, from where they can also sign in.
+
 #### Scenario: New post entry
 - **WHEN** a logged-in user opens `/`
-- **THEN** the contents card offers creating a new post, and an anonymous visitor's card does not
+- **THEN** the contents card links to the new-post page
+
+#### Scenario: Visitor wants to post
+- **WHEN** an anonymous visitor follows the contents card's invitation to post and creates an account
+- **THEN** they land on the new-post page
 
 ### Requirement: Topic pages
 `/loft/<topic>/` SHALL show, in the same scrapbook style, every post of that topic listed for the viewer, newest first, one piece per post captioned with its title. A piece SHALL show the post's cover: its raw-post cover, otherwise its first item thumbnail, otherwise its first image. A post without any of these SHALL appear as a note card with its title. A topic with no post listed for the viewer SHALL respond as not found.

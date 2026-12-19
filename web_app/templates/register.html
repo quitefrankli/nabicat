@@ -1,0 +1,21 @@
+{% extends "auth_base.html" %}
+{% import "auth_fields.html" as fields %}
+
+{% set is_pinning = next == url_for('loft.new_post') %}
+
+{% block auth_icon %}bi-person-plus{% endblock %}
+{% block auth_heading %}{{ 'Pin your own' if is_pinning else 'Create an account' }}{% endblock %}
+{% block auth_lead %}{{ 'Create an account to add a post to the Loft' if is_pinning else 'All you need is a username and a password' }}{% endblock %}
+{% block auth_action %}{{ url_for('.register') }}{% endblock %}
+
+{% block auth_fields %}
+{{ fields.username_field('Pick a username', value=username, hint='No spaces or accented letters.') }}
+{{ fields.password_field('Choose a password', autocomplete='new-password',
+                         hint="Same rule here. Keep your password safe, it can't be reset by email.") }}
+<button type="submit" class="btn btn-primary btn-lg w-100 d-flex align-items-center justify-content-center gap-2">
+  <i class="bi bi-person-plus"></i>
+  Create account
+</button>
+{% endblock %}
+
+{% block auth_alternative %}Already have an account? <a class="text-forest fw-semibold" href="{{ url_for('.login', next=next) }}">Sign in</a>{% endblock %}
