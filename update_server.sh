@@ -267,7 +267,6 @@ rollback() {
         fi
         restore_system_file /etc/nginx/conf.d/nabicat.conf nginx.conf
         restore_system_file /etc/systemd/system/nabicat.service nabicat.service
-        restore_system_file /etc/systemd/system/meridian.service meridian.service
         restore_system_file "/etc/systemd/system/${DEPLOY_UNIT}" "$DEPLOY_UNIT"
         restore_system_file "/etc/systemd/system/${DEPLOY_PATCH_UNIT}" "$DEPLOY_PATCH_UNIT"
         restore_scheduled_job_units
@@ -275,7 +274,7 @@ rollback() {
         sudo nginx -t
         sudo systemctl daemon-reload
         sudo systemctl reload nginx
-        sudo systemctl restart meridian.service nabicat.service
+        sudo systemctl restart nabicat.service
         restart_restored_keyholder
         if wait_for_commit "http://127.0.0.1:5000/api/health" "$PREVIOUS_COMMIT"; then
             enable_restored_scheduled_job_timers
@@ -295,7 +294,6 @@ trap rollback ERR
 
 backup_system_file /etc/nginx/conf.d/nabicat.conf nginx.conf
 backup_system_file /etc/systemd/system/nabicat.service nabicat.service
-backup_system_file /etc/systemd/system/meridian.service meridian.service
 backup_system_file "/etc/systemd/system/${DEPLOY_UNIT}" "$DEPLOY_UNIT"
 backup_system_file "/etc/systemd/system/${DEPLOY_PATCH_UNIT}" "$DEPLOY_PATCH_UNIT"
 backup_system_file "/etc/systemd/system/${KEYHOLDER_UNIT}" "$KEYHOLDER_UNIT"
@@ -401,11 +399,9 @@ wait "$CANARY_PID" || true
 CANARY_PID=""
 
 USER_NAME=$(whoami)
-MERIDIAN_BIN=$(which meridian)
 DEPLOY_UNIT_FILE="${BACKUP_DIR}/${DEPLOY_UNIT}.new"
 DEPLOY_PATCH_UNIT_FILE="${BACKUP_DIR}/${DEPLOY_PATCH_UNIT}.new"
 NABICAT_UNIT="${BACKUP_DIR}/nabicat.service.new"
-MERIDIAN_UNIT="${BACKUP_DIR}/meridian.service.new"
 KEYHOLDER_UNIT_FILE="${BACKUP_DIR}/${KEYHOLDER_UNIT}.new"
 SCHEDULED_JOB_SERVICE_FILE="${BACKUP_DIR}/${SCHEDULED_JOB_SERVICE_UNIT}.new"
 
@@ -424,26 +420,6 @@ WorkingDirectory=${PROJECT_DIR}
 Environment="PATH=${APP_PATH}" ${APP_GIT_ENV}
 ExecStart=${GUNICORN_BIN} -b 127.0.0.1:5000 -w ${WORKERS} --worker-class ${GUNICORN_WORKER_CLASS} --threads ${GUNICORN_THREADS} --timeout ${REQUEST_TIMEOUT} --graceful-timeout ${GRACEFUL_TIMEOUT} 'web_app.__main__:prod_entry()'
 ExecReload=/bin/kill -s HUP \$MAINPID
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-cat >"$MERIDIAN_UNIT" <<EOF
-[Unit]
-Description=Meridian LLM proxy
-After=network.target
-StartLimitBurst=5
-StartLimitIntervalSec=60
-
-[Service]
-Type=simple
-User=${USER_NAME}
-WorkingDirectory=/home/${USER_NAME}
-Environment="PATH=${PATH}"
-ExecStart=${MERIDIAN_BIN}
 Restart=always
 RestartSec=3
 
@@ -546,7 +522,6 @@ if keyholder_needs_restart "$KEYHOLDER_UNIT_FILE"; then
 fi
 sudo cp "$KEYHOLDER_UNIT_FILE" "/etc/systemd/system/${KEYHOLDER_UNIT}"
 sudo cp "$NABICAT_UNIT" /etc/systemd/system/nabicat.service
-sudo cp "$MERIDIAN_UNIT" /etc/systemd/system/meridian.service
 sudo cp "$DEPLOY_UNIT_FILE" "/etc/systemd/system/${DEPLOY_UNIT}"
 sudo cp "$DEPLOY_PATCH_UNIT_FILE" "/etc/systemd/system/${DEPLOY_PATCH_UNIT}"
 sudo cp "$SCHEDULED_JOB_SERVICE_FILE" "/etc/systemd/system/${SCHEDULED_JOB_SERVICE_UNIT}"
@@ -554,7 +529,7 @@ for timer_name in "${SCHEDULED_JOB_TIMER_NAMES[@]}"; do
     sudo cp "${BACKUP_DIR}/${timer_name}.new" "/etc/systemd/system/${timer_name}"
 done
 sudo systemctl daemon-reload
-sudo systemctl enable meridian.service nabicat.service "$KEYHOLDER_UNIT"
+sudo systemctl enable nabicat.service "$KEYHOLDER_UNIT"
 if [[ "$RESTART_KEYHOLDER" -eq 1 ]]; then
     KEYHOLDER_RESTARTED=1
     sudo systemctl restart "$KEYHOLDER_UNIT"
@@ -563,7 +538,7 @@ else
     sudo systemctl start "$KEYHOLDER_UNIT"
 fi
 
-sudo systemctl restart meridian.service nabicat.service
+sudo systemctl restart nabicat.service
 
 if ! wait_for_commit "http://127.0.0.1:5000/api/health" "$CANDIDATE_COMMIT"; then
     deploy_error "production health check failed for ${CANDIDATE_COMMIT}"

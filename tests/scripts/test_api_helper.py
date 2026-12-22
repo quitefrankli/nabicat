@@ -89,7 +89,7 @@ def test_helper_runs_outside_project(tmp_path):
     script.write_bytes(source.read_bytes())
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
-    for arguments in (["--help"], ["llm", "--help"]):
+    for arguments in (["--help"], ["ls", "--help"]):
         result = subprocess.run(
             [sys.executable, str(script), *arguments],
             cwd=tmp_path, env=env, capture_output=True, text=True,
@@ -109,37 +109,6 @@ def test_helper_runs_outside_project(tmp_path):
     assert "--exclude=backups/" in result.stdout
     assert "--exclude=data/logs/" in result.stdout
     assert "--dry-run" in result.stdout
-
-
-@pytest.mark.parametrize("options,model,effort", [
-    ([], "medium", "low"),
-    (["--model", "model", "--effort", "high"], "model", "high"),
-])
-def test_llm_uses_authenticated_request(monkeypatch, helper, options, model, effort):
-    sent = []
-
-    class Response:
-        status_code = 200
-
-        def json(self):
-            return {"success": True, "output": "answer"}
-
-    def send(endpoint, payload, **kwargs):
-        sent.append((endpoint, payload, kwargs))
-        return Response()
-
-    monkeypatch.setattr(helper, "send_request", send)
-    runner = CliRunner()
-    help_result = runner.invoke(helper.cli, ["llm", "--help"])
-    assert "--username" not in help_result.output
-    assert "[default: medium]" in help_result.output
-    assert "[default: low]" in help_result.output
-    result = runner.invoke(helper.cli, ["llm", *options, "hello"])
-    assert result.exit_code == 0, result.output
-    assert result.output == "answer\n"
-    assert sent == [("api/llm", {
-        "model": model, "effort": effort, "input": "hello",
-    }, {"base_url": None, "timeout": 130.0})]
 
 
 def test_commit_patch_upload_round_trips_binary_zip(monkeypatch, helper):
@@ -190,36 +159,28 @@ def test_network_failures_are_cli_errors(monkeypatch, helper, command, error):
     assert isinstance(result.exception, SystemExit)
 
 
-@pytest.mark.parametrize("timeout", [None, 42.0])
-def test_api_request_has_timeout_and_handles_network_failure(monkeypatch, helper, timeout):
+def test_api_request_has_timeout_and_handles_network_failure(monkeypatch, helper):
     response = MagicMock(status_code=200)
     response.json.return_value = {"success": True}
     post = MagicMock(return_value=response)
     monkeypatch.setattr(helper.requests, "post", post)
-    kwargs = {} if timeout is None else {"timeout": timeout}
-    helper.send_request("api/list", base_url="https://saved.invalid", **kwargs)
-    assert post.call_args.kwargs["timeout"] == (130.0 if timeout is None else timeout)
+    helper.send_request("api/list")
+    assert post.call_args.kwargs["timeout"] == 130.0
     post.side_effect = requests.Timeout("offline")
     with pytest.raises(helper.click.ClickException, match="Timeout"):
-        helper.send_request("api/list", base_url="https://saved.invalid", **kwargs)
+        helper.send_request("api/list")
 
 
-@pytest.mark.parametrize("failure", ["other-server", "http"])
-def test_token_is_not_sent_when_expired_or_server_does_not_match(helper, monkeypatch, failure):
+def test_token_is_not_sent_over_plain_http(helper, monkeypatch):
     from web_app.config import ConfigManager
 
     path = ConfigManager().api_helper_config_path
     saved = json.loads(path.read_text())
-    if failure == "expired":
-        saved["expires_at"] = 0
-        path.write_text(json.dumps(saved))
+    path.write_text(json.dumps(saved | {"base_url": "http://saved.invalid"}))
     post = MagicMock()
     monkeypatch.setattr(helper.requests, "post", post)
-    options = {"base_url": "https://other.invalid"} if failure == "other-server" else {}
-    if failure == "http":
-        options["base_url"] = "http://saved.invalid"
-    with pytest.raises(helper.click.ClickException):
-        helper.send_request("api/list", **options)
+    with pytest.raises(helper.click.ClickException, match="HTTPS"):
+        helper.send_request("api/list")
     post.assert_not_called()
 
 
@@ -572,18 +533,6 @@ def test_raw_download_and_json_listing_keep_stdout_machine_readable(helper, monk
     assert '1,234 bytes' in runner.invoke(helper.cli, ['ls']).stdout
 
 
-def test_stdin_llm_does_not_consume_prompt_as_login_credentials(helper, monkeypatch):
-    from web_app.config import ConfigManager
-    ConfigManager().api_helper_config_path.unlink()
-    post = MagicMock()
-    monkeypatch.setattr(helper.requests, 'post', post)
-    result = CliRunner(mix_stderr=False).invoke(helper.cli, ['llm', '-'], input='private prompt text\n')
-    assert result.exit_code == 1
-    assert "api-helper login" in (result.stdout + result.stderr)
-    assert 'private prompt text' not in (result.stdout + result.stderr)
-    post.assert_not_called()
-
-
 def test_patch_failure_reports_committed_prefix_and_aborts_failed_patch(helper, monkeypatch, tmp_path):
     from git import Repo
 
@@ -662,14 +611,14 @@ def test_post_upload_uses_shared_archive_checks_and_preserves_metadata(helper, m
 def test_large_payload_confirmation_can_be_accepted_or_skipped(helper, monkeypatch):
     from web_app.config import ConfigManager
     monkeypatch.setattr(ConfigManager(), 'api_helper_payload_confirm_bytes', 1)
-    post = MagicMock(return_value=api_response({'success': True, 'output': 'answer'}))
+    post = MagicMock(return_value=api_response({'success': True, 'summary': 'done'}))
     monkeypatch.setattr(helper.requests, 'post', post)
     runner = CliRunner()
-    result = runner.invoke(helper.cli, ['llm', 'hello'], input='n\n')
+    result = runner.invoke(helper.cli, ['maintenance', 'job'], input='n\n')
     assert result.exit_code == 1
     post.assert_not_called()
     for options, answer in [([], 'y\n'), (['--yes'], '')]:
-        result = runner.invoke(helper.cli, ['llm', 'hello', *options], input=answer)
+        result = runner.invoke(helper.cli, [*options, 'maintenance', 'job'], input=answer)
         assert result.exit_code == 0, result.output
     assert post.call_count == 2
 

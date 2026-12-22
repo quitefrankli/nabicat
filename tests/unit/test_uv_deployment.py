@@ -19,7 +19,7 @@ def test_deployment_stops_before_sync_and_recovers_failures(tmp_path, failure):
     (checkout / ".env").write_text("export FLASK_SECRET_KEY=x\nexport PRIVATE_DEPS_TOKEN=test-token\n")
     units = tmp_path / "etc/systemd/system"
     units.mkdir(parents=True)
-    for name in ("nabicat.service", "meridian.service", "nabicat-scheduled-job@.service", "nabicat-backup.timer"):
+    for name in ("nabicat.service", "nabicat-scheduled-job@.service", "nabicat-backup.timer"):
         (units / name).write_text("original " + name)
     nginx = tmp_path / "etc/nginx/conf.d"
     nginx.mkdir(parents=True)
@@ -76,7 +76,7 @@ elif name == "sudo":
     elif args[0] == "rm": mapped(args[-1]).unlink(missing_ok=True)
 ''')
     driver.chmod(0o755)
-    for command in ("python", "gunicorn", "git", "uv", "sudo", "curl", "sleep", "meridian"):
+    for command in ("python", "gunicorn", "git", "uv", "sudo", "curl", "sleep"):
         (binaries / command).symlink_to(driver)
     result = subprocess.run(
         ["bash", "update_server.sh"], cwd=checkout,

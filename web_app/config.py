@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Callable, Literal
 from dotenv import load_dotenv
 
-LLMSource = Literal["meridian", "codex", "bedrock"]
+LLMSource = Literal["codex", "bedrock"]
 
 # Load environment variables from .env file
 env_path = Path(__file__).parent.parent / '.env'
@@ -39,18 +39,10 @@ class RateLimitConfig:
 class LLMConfig:
     # Which backend serves every completion (see web_app.llm). Set
     # LLM_PROVIDER in .env to switch without a code change.
-    api_source: LLMSource = field(default_factory=lambda: getenv("LLM_PROVIDER") or "meridian")
-    sources: tuple[LLMSource, ...] = ("meridian", "codex", "bedrock")
+    api_source: LLMSource = field(default_factory=lambda: getenv("LLM_PROVIDER") or "codex")
+    sources: tuple[LLMSource, ...] = ("codex", "bedrock")
     # Provider-agnostic capability tiers, resolved per provider by model_for().
     tiers: tuple[str, ...] = ("weak", "medium", "strong")
-
-    # Meridian (local Claude proxy) transport
-    meridian_default_port: int = 3456
-    meridian_models: dict = field(default_factory=lambda: {
-        "weak":   "claude-haiku-4-5-20251001",
-        "medium": "claude-sonnet-4-6",
-        "strong": "claude-opus-4-7",
-    })
 
     # Codex CLI transport (shared by all apps that shell out to codex).
     # Empty model strings mean "let codex CLI pick its native default".
@@ -83,17 +75,12 @@ class LLMConfig:
     bedrock_connect_timeout_s: float = 10.0
     bedrock_max_attempts: int = 2
 
-    @property
-    def meridian_url(self) -> str:
-        return f"http://127.0.0.1:{self.meridian_default_port}/v1/messages"
-
     def model_for(self, tier: str) -> str:
         """Resolve a tier (``weak``/``medium``/``strong``) to a concrete model
         name for the currently-configured ``api_source``. Unknown tiers fall
         back to ``medium``.
         """
         models = {
-            "meridian": self.meridian_models,
             "codex":    self.codex_models,
             "bedrock":  self.bedrock_models,
         }.get(self.api_source, self.codex_models)
@@ -639,8 +626,6 @@ class ConfigManager:
             ".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm",
             ".odt", ".ods", ".odp", ".woff2",
         })
-        self.api_helper_default_model = "medium"
-        self.api_helper_default_effort = "low"
         self.api_helper_default_browser = "chrome"
         self.api_helper_default_browser_profile = "Profile 1"
         self.api_helper_cookie_domains = ("youtube.com", "google.com", "googlevideo.com")
@@ -653,7 +638,7 @@ class ConfigManager:
         self.api_helper_sync_excludes = ("backups/", "data/logs/")
         self.api_llm_timeout_s = 120.0
         self.api_llm_default_tier = "medium"
-        self.api_llm_client_timeout_s = 130.0
+        self.api_helper_timeout_s = 130.0
         self.api_llm_approval_policy = "never"
         self.api_llm_sandbox = "read-only"
         self.gunicorn_workers = 4

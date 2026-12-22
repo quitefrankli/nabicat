@@ -157,8 +157,7 @@ RULE
 	fi
 
 	sudo apt update
-	sudo apt install -y nginx ffmpeg nodejs npm redis-server curl unzip
-	sudo npm install -g @rynfar/meridian @anthropic-ai/claude-code
+	sudo apt install -y nginx ffmpeg redis-server curl unzip
 	setup_python
 	setup_app_user
 	setup_certs

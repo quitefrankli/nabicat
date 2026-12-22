@@ -11,7 +11,7 @@ A cozy collection of misc web apps [visit](https://nabicat.site)
 create a `.env` file in the root of the project with the following content:
 
 * `FLASK_SECRET_KEY` - can be any random 24 char str
-* `LLM_PROVIDER` (optional) - which backend serves LLM features: `meridian` (default), `codex` or `bedrock`. App code only talks to `web_app.llm`, so providers are interchangeable.
+* `LLM_PROVIDER` (optional) - which backend serves LLM features: `codex` (default; needs the Codex CLI installed and logged in) or `bedrock`. App code only talks to `web_app.llm`, so providers are interchangeable.
 
 ### Python and system dependencies
 
@@ -95,7 +95,6 @@ templated oneshot service for scheduled jobs:
 
 * `nabicat.service` — the gunicorn web app
 * `nabicat-keyholder.service` — holds the data key for encrypted data
-* `meridian.service` — the Meridian LLM proxy (one of the interchangeable LLM providers)
 * `nabicat-scheduled-job@.service` — runs one host-local job under the app user
 * `nabicat-deploy@.service` / `nabicat-deploy-patch@.service` — one deployment, started by the update API
 
@@ -103,15 +102,14 @@ The web app, key-holder and scheduled jobs run as the unprivileged `nabi` user:
 it can read the checkout (`/srv/nabicat`) and `.env` but not change them, has no
 sudo, and keeps its data in `/home/nabi/.nabicat`. A polkit rule lets it start
 only the deployment units, which run `update_server.sh` as the deploy account
-that owns the checkout. Meridian also runs as the deploy account, because it
-uses that account's `claude` login.
+that owns the checkout.
 
 The `nabicat-backup`, `nabicat-cookie-keepalive` and
 `nabicat-download-health-check` timers invoke that template; their schedules and
 locking are specified in `openspec/specs/scheduled-jobs/spec.md`.
 
 ```bash
-sudo systemctl status nabicat meridian
+sudo systemctl status nabicat
 systemctl list-timers 'nabicat-*'
 
 # Run a job immediately when needed
@@ -135,20 +133,9 @@ stdout is captured by journald
 
 ```bash
 journalctl -u nabicat -f      # for stdout/stderr from update_server.sh bash script
-journalctl -u meridian -f     # live meridian logs
 journalctl -u 'nabicat-scheduled-job@*' --since today
 sudo tail -f /home/nabi/.nabicat/data/logs/web_app.log  # structured web and scheduled-job events
 ```
-
-### Claude Login (first-time Meridian setup)
-
-Meridian proxies requests to the `claude` CLI, which needs to be authenticated once on the server as the deploy account that ran `setup_server.sh` (the service runs as that account):
-
-```bash
-claude login
-sudo systemctl restart meridian
-```
-
 
 ### Misc
 

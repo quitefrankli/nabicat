@@ -79,15 +79,10 @@ def _token_valid(saved):
             and time.time() < expiry)
 
 
-def _authenticate(*, base_url=None, allow_prompt=True):
+def _authenticate():
     saved = _load_config()
-    saved_url = get_base_url()
-    target = _validate_base_url(base_url) if base_url else saved_url
-    if target != saved_url:
-        raise click.ClickException("The token belongs to a different server. Run 'api-helper login' for that server.")
+    target = get_base_url()
     if not _token_valid(saved):
-        if not allow_prompt:
-            raise click.ClickException("Run 'api-helper login' before reading a prompt from stdin.")
         click.echo("API token missing or expired. Please log in.", err=True)
         try:
             _login(base_url=target)
@@ -188,10 +183,9 @@ def _receive_download(response, destination):
 
 def send_request(
     endpoint: str, payload: dict | None = None,
-    *, base_url: str | None = None, timeout: float | None = None,
-    confirm_payload: bool = True, upload=None, content_encoding: str = "identity",
+    *, confirm_payload: bool = True, upload=None, content_encoding: str = "identity",
 ) -> requests.Response:
-    target, token = _authenticate(base_url=base_url)
+    target, token = _authenticate()
     payload = payload if payload is not None else {}
     payload_size = len(json.dumps(payload))
     if confirm_payload and payload_size > ConfigManager().api_helper_payload_confirm_bytes:
@@ -216,7 +210,7 @@ def send_request(
                 options["stream"] = True
             response = requests.post(
                 f"{target}/{endpoint}", **options, headers=headers,
-                timeout=timeout if timeout is not None else ConfigManager().api_llm_client_timeout_s,
+                timeout=ConfigManager().api_helper_timeout_s,
                 allow_redirects=False,
             )
     except requests.RequestException as error:
@@ -300,40 +294,6 @@ def logs(tail, since, until, level, app, event, request_id, as_json, output):
             if not events or not isinstance(cursor, str) or cursor == options.get('cursor'):
                 raise click.ClickException('Server returned an invalid log cursor.')
             options = {'cursor': cursor}
-
-
-@cli.command()
-@click.option("--model", default=ConfigManager().api_helper_default_model, show_default=True,
-              help="Model tier (weak, medium, strong) or a provider-specific model name.")
-@click.option("--effort", default=ConfigManager().api_helper_default_effort, show_default=True,
-              help="Reasoning-effort hint; providers without one ignore it.")
-@click.option("--base-url", help="Server URL; defaults to the saved URL or production.")
-@click.option("--timeout", type=click.FloatRange(min=0, min_open=True), default=ConfigManager().api_llm_client_timeout_s,
-              show_default=True, help="LLM request timeout in seconds.")
-@click.argument("prompt")
-@yes_option
-def llm(model: str, effort: str, base_url: str | None, timeout: float, prompt: str) -> None:
-    """Ask the LLM API. Use - as PROMPT to read input from stdin."""
-    try:
-        if prompt == "-":
-            _authenticate(base_url=base_url, allow_prompt=click.get_text_stream("stdin").isatty())
-            prompt = click.get_text_stream("stdin").read()
-        if not prompt.strip():
-            raise click.ClickException("Prompt must not be empty.")
-        response = send_request(
-            "api/llm", {"model": model, "effort": effort, "input": prompt},
-            base_url=base_url,
-            timeout=timeout,
-        )
-        result = _response_json(response)
-        if not result.get("success") or not isinstance(result.get("output"), str):
-            raise click.ClickException("Server returned an invalid LLM response.")
-    except (requests.RequestException, ValueError) as error:
-        raise click.ClickException(
-            f"LLM request could not complete ({type(error).__name__}). "
-            "Check your connection; use 'login' to obtain an API token."
-        ) from None
-    click.echo(result["output"])
 
 
 @cli.command()

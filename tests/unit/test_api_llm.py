@@ -1,12 +1,15 @@
 """Exercise the LLM API through authentication, the provider-neutral layer,
 and each provider's mocked transport boundary."""
+import json
 import subprocess
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
 
 import pytest
 
 from web_app.config import ConfigManager
+from web_app.llm.providers import PROVIDERS
 from web_app.users import User, UsersFile
 
 
@@ -55,23 +58,23 @@ def test_llm_success(llm_request, monkeypatch):
 
 
 @pytest.mark.parametrize("model,sent_model", [
-    ("strong", "claude-opus-4-7"), ("claude-custom", "claude-custom"), ("medium", "claude-sonnet-4-6"),
+    ("strong", "strong-model"), ("custom-model", "custom-model"), ("medium", "medium-model"),
 ])
 def test_llm_is_served_by_configured_provider(llm_request, monkeypatch, model, sent_model):
-    monkeypatch.setattr(ConfigManager().llm, "api_source", "meridian")
+    config = ConfigManager().llm
+    monkeypatch.setattr(config, "api_source", "bedrock")
+    monkeypatch.setattr(config, "bedrock_models", {"medium": "medium-model", "strong": "strong-model"})
     run = Mock()
     monkeypatch.setattr("web_app.llm.providers.subprocess.run", run)
-    sent = []
+    invoke = Mock(return_value={"body": BytesIO(b'{"content": [{"type": "text", "text": " answer "}]}')})
+    monkeypatch.setattr("boto3.client", lambda *args, **kwargs: Mock(invoke_model=invoke))
+    monkeypatch.setattr(PROVIDERS["bedrock"], "_clients", {})
 
-    def post(url, *, headers, json, timeout):
-        sent.append(json)
-        return Mock(ok=True, json=lambda: {"content": [{"type": "text", "text": " answer "}]})
-
-    monkeypatch.setattr("web_app.llm.providers.http_requests.post", post)
     response = llm_request(model=model)
+
     assert response.json == {"success": True, "output": "answer"}
-    assert sent[0]["model"] == sent_model
-    assert sent[0]["messages"][0]["content"] == "  answer this\n"
+    assert invoke.call_args.kwargs["modelId"] == sent_model
+    assert json.loads(invoke.call_args.kwargs["body"])["messages"][0]["content"] == "  answer this\n"
     run.assert_not_called()
 
 

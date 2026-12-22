@@ -10,8 +10,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import requests as http_requests
-
 from web_app.config import ConfigManager
 from web_app.llm.base import LLMError, LLMProvider, LLMRequest
 
@@ -45,39 +43,6 @@ def _anthropic_content(prompt: str, image_paths: tuple[Path, ...]):
 
 def _anthropic_text(blocks: list | None) -> str:
     return "".join(b.get("text", "") for b in blocks or [] if b.get("type") == "text")
-
-
-class MeridianProvider:
-    """Anthropic Messages API served by the local Meridian proxy."""
-
-    name = "meridian"
-
-    def complete(self, request: LLMRequest, model: str) -> str:
-        config = ConfigManager().llm
-        body = {
-            "model": model or config.meridian_models.get("medium", ""),
-            "max_tokens": request.max_tokens,
-            "system": request.system,
-            "messages": [{
-                "role": "user",
-                "content": _anthropic_content(request.prompt, request.image_paths),
-            }],
-        }
-        headers = {"Content-Type": "application/json", "x-meridian-agent": request.agent}
-        try:
-            resp = http_requests.post(
-                config.meridian_url, headers=headers, json=body, timeout=request.timeout_s,
-            )
-        except http_requests.Timeout as e:
-            raise LLMError(f"meridian timed out after {request.timeout_s}s", reason="timeout") from e
-        except http_requests.RequestException as e:
-            raise LLMError(f"meridian unreachable: {e}", reason="unavailable") from e
-        if not resp.ok:
-            raise LLMError(f"meridian {resp.status_code}: {resp.text[:500]}")
-        try:
-            return _anthropic_text(resp.json().get("content"))
-        except ValueError as e:
-            raise LLMError(f"meridian returned non-JSON: {e}") from e
 
 
 class CodexProvider:
@@ -193,5 +158,5 @@ class BedrockProvider:
 
 PROVIDERS: dict[str, LLMProvider] = {
     provider.name: provider
-    for provider in (MeridianProvider(), CodexProvider(), BedrockProvider())
+    for provider in (CodexProvider(), BedrockProvider())
 }
