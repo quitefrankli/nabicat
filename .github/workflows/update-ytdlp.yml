@@ -6,22 +6,31 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: update-ytdlp-main
   cancel-in-progress: false
 
 jobs:
+  # Runs the new yt-dlp release, so it must not hold a token that can push.
   update-requirement:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+      changed: ${{ steps.update.outputs.changed }}
 
     steps:
       - name: Check out main
         uses: actions/checkout@v5
         with:
           ref: main
+          persist-credentials: false
+
+      - name: Record the tested commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
@@ -71,9 +80,39 @@ jobs:
         if: steps.update.outputs.changed == 'true'
         run: uv run --locked pytest -q -m "not ffmpeg"
 
-      - name: Commit and push update
+      - name: Upload updated requirement
         if: steps.update.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ytdlp-update
+          path: |
+            pyproject.toml
+            uv.lock
+
+  commit-update:
+    needs: update-requirement
+    if: needs.update-requirement.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      # The tested commit, so the push fails if main has moved on since.
+      - name: Check out tested commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.update-requirement.outputs.base }}
+
+      - name: Download updated requirement
+        uses: actions/download-artifact@v4
+        with:
+          name: ytdlp-update
+          path: ${{ runner.temp }}/ytdlp-update
+
+      - name: Commit and push update
         run: |
+          cp "$RUNNER_TEMP/ytdlp-update/pyproject.toml" "$RUNNER_TEMP/ytdlp-update/uv.lock" .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- pyproject.toml uv.lock

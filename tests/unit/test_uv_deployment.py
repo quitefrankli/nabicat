@@ -1,6 +1,7 @@
 """Exercise deployment and rollback without touching host services or the network."""
 import json
 import os
+import pwd
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +25,7 @@ def test_deployment_stops_before_sync_and_recovers_failures(tmp_path, failure):
     nginx.mkdir(parents=True)
     (nginx / "nabicat.conf").write_text("original nginx")
     (tmp_path / "revision").write_text("previous")
+    (tmp_path / "deployment.lock").touch()
     driver = binaries / "driver"
     driver.write_text(f"#!{sys.executable}\n" + r'''
 import json, os, pathlib, shutil, signal, sys
@@ -96,7 +98,7 @@ elif name == "sudo":
         assert "UMask=0077" in (units / "nabicat-scheduled-job@.service").read_text()
         for name in ("nabicat.service", "nabicat-keyholder.service", "nabicat-scheduled-job@.service"):
             assert "User=nabi\n" in (units / name).read_text()
-        assert f"User={os.environ['USER']}" in (units / "nabicat-deploy@.service").read_text()
+        assert f"User={pwd.getpwuid(os.getuid()).pw_name}" in (units / "nabicat-deploy@.service").read_text()
         canary = next(call for call in calls if call[:2] == ["sudo", "-u"])
         assert canary[2] == "nabi"
     if failure:

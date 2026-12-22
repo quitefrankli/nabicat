@@ -70,7 +70,9 @@ SPOOL_DIR=$(dirname "$LOCK_PATH")
 # The app user's git reads (deployed commit, backup metadata) must accept a
 # checkout owned by the deploy user.
 APP_GIT_ENV="GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=${PROJECT_DIR}"
-exec 9>"$LOCK_PATH"
+# Read-only, so the app user, who owns the directory, cannot swap in a symlink
+# that makes this truncate one of the deploy user's files.
+exec 9<"$LOCK_PATH"
 flock 9
 
 git checkout main

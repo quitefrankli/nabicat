@@ -15,7 +15,9 @@ from web_app.config import ConfigManager, EncryptionConfig
 def test_nginx_forwards_original_https_scheme():
     nginx_config = Path("nabicat.conf").read_text()
 
-    assert nginx_config.count("proxy_set_header X-Forwarded-Proto $scheme;") == 2
+    assert nginx_config.count("\tproxy_set_header X-Forwarded-Proto $scheme;\n") == 1
+    # A location that sets any header would drop the inherited ones.
+    assert "\t\tproxy_set_header" not in nginx_config
 
 
 def test_nginx_serves_only_modern_tls():
@@ -334,7 +336,7 @@ def test_deployment_installs_templated_scheduled_job_service():
     ) in service.group(1)
     assert 'PYTHON_BIN="${PROJECT_DIR}/.venv/bin/python"' in script
     assert "FLOCK_BIN=$(which flock)" in script
-    assert 'exec 9>"$LOCK_PATH"\nflock 9' in script
+    assert 'exec 9<"$LOCK_PATH"\nflock 9' in script
     assert (
         'sudo cp "$SCHEDULED_JOB_SERVICE_FILE" '
         '"/etc/systemd/system/${SCHEDULED_JOB_SERVICE_UNIT}"'
