@@ -491,9 +491,11 @@ def upload_post():
         _audit_failure("missing_required_fields")
         return jsonify({"error": "Missing required fields: project, post_name"}), 400
 
+    data_interface = DataInterface()
     try:
+        # Replacing a post must not publish it more widely than before unless asked to.
         visibility = PostVisibility(
-            request_body.get("visibility", PostVisibility.PUBLIC.value)
+            request_body.get("visibility", data_interface.get_post_meta(project, post_name).visibility)
         )
     except (TypeError, ValueError) as error:
         _audit_failure("invalid_visibility", error=error)
@@ -505,7 +507,7 @@ def upload_post():
         with tempfile.TemporaryFile() as archive_data:
             shutil.copyfileobj(upload_stream, archive_data, ConfigManager().api_transfer_chunk_bytes)
             archive_data.seek(0)
-            meta = DataInterface().publish_raw_post(project, post_name, archive_data, meta)
+            meta = data_interface.publish_raw_post(project, post_name, archive_data, meta)
     except (zipfile.BadZipFile, gzip.BadGzipFile, EOFError, zlib.error) as error:
         _audit_failure("invalid_zip", error=error)
         return jsonify({"error": "Invalid zip data"}), 400

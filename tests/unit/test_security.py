@@ -2,6 +2,7 @@
 
 import io
 import json
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -220,6 +221,14 @@ class TestReregisteredUsername:
         # A live token of a non-admin would get 403.
         response = app.test_client().post('/api/list', json={}, headers={'Authorization': f'Bearer {token}'})
         assert response.status_code == 401
+
+
+def test_login_is_remembered_for_the_configured_lifetime(client):
+    from web_app.config import ConfigManager
+
+    client.post('/account/register', data={'username': 'alice', 'password': 'pass'})
+    remaining = client.get_cookie('remember_token').expires - datetime.now(timezone.utc)
+    assert abs(remaining - ConfigManager().session_lifetime) < timedelta(minutes=1)
 
 
 def test_malformed_webhook_credentials_are_rejected(client):

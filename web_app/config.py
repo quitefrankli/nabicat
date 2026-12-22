@@ -584,7 +584,7 @@ class ConfigManager:
         self.debug_data_root = Path.home() / ".nabicat_debug" / "data"
         self.server_host = "0.0.0.0"
         self.server_default_port = 8472
-        self.session_lifetime = timedelta(days=14)
+        self.session_lifetime = timedelta(days=5)
         # CSRF tokens stay valid for the whole session; a time limit broke
         # long-lived pages (e.g. Tubio playback) without meaningful security gain.
         self.csrf_time_limit_s = None

@@ -346,6 +346,23 @@ class TestRawPostRoutes:
             "quitefrankli",
         )["visibility"] == "unlisted"
 
+    def test_replacement_keeps_visibility_unless_one_is_given(self, client, projects_dir, monkeypatch):
+        archive = gzip.decompress(base64.b64decode(_raw_post_archive()))
+
+        def visibility_after_upload(**options):
+            monkeypatch.setattr(
+                loft_module, "parse_upload_request",
+                lambda: ({"project": "demos", "post_name": "lights", **options}, BytesIO(archive)),
+            )
+            assert client.post("/loft/api/upload_post").status_code == 200
+            return _post_meta(projects_dir, "demos", "lights")["visibility"]
+
+        assert visibility_after_upload() == "public"
+        assert visibility_after_upload(visibility="restricted") == "restricted"
+        assert visibility_after_upload() == "restricted"
+        assert client.get("/loft/demos/lights/").status_code == 404
+        assert visibility_after_upload(visibility="public") == "public"
+
     def test_optional_cover_is_thumbnailed_and_used_on_topic_page(
         self,
         client,
