@@ -11,7 +11,6 @@ A cozy collection of misc web apps [visit](https://nabicat.site)
 create a `.env` file in the root of the project with the following content:
 
 * `FLASK_SECRET_KEY` - can be any random 24 char str
-* `LLM_PROVIDER` (optional) - which backend serves LLM features: `codex` (default; needs the Codex CLI installed and logged in) or `bedrock`. App code only talks to `web_app.llm`, so providers are interchangeable.
 
 ### Python and system dependencies
 

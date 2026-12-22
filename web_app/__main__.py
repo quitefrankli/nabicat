@@ -11,18 +11,13 @@ from web_app.redis_client import ensure_local_redis
 @click.command()
 @click.option('--debug', is_flag=True, default=False)
 @click.option('--port', default=ConfigManager().server_default_port, type=int)
-@click.option('--llm-source', type=click.Choice(ConfigManager().llm.sources), default=None,
-              help='Override the default LLM provider for this process.')
 def cli_start(
     debug: bool,
     port: int,
-    llm_source: str | None,
 ):
     configure_logging(debug=debug)
     cfg = ConfigManager()
     cfg.debug_mode = debug
-    if llm_source:
-        cfg.llm.api_source = llm_source
     app.secret_key = cfg.flask_secret_key
     app.config["SESSION_COOKIE_NAME"] = cfg.flask_session_cookie_name
 
@@ -30,7 +25,7 @@ def cli_start(
 
     mode = "debug" if debug else "development"
     if not debug or is_running_from_reloader():
-        log_event("system", "server.started", llm_source=cfg.llm.api_source, mode=mode)
+        log_event("system", "server.started", mode=mode)
     if debug and is_running_from_reloader():
         # Only the serving child needs it; production runs nabicat-keyholder.service.
         keyholder.start(cfg.encryption.socket_path, cfg.encryption.keyring_path)

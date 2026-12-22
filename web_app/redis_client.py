@@ -99,8 +99,7 @@ def _stop_local_redis() -> None:
 def get_redis() -> redis.Redis:
     """Return a process-cached Redis client built from ConfigManager().redis_url.
 
-    Cached per process (like the bedrock client cache) rather than per call so
-    the connection pool is reused. decode_responses is False because callers
+    Cached per process rather than per call so the connection pool is reused. decode_responses is False because callers
     store binary values (e.g. DER-encoded ephemeral keys).
     """
     global _client

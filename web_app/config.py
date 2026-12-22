@@ -2,10 +2,9 @@ from dataclasses import dataclass, field
 from os import getenv
 from pathlib import Path
 from datetime import timedelta
-from typing import Callable, Literal
+from typing import Callable
 from dotenv import load_dotenv
 
-LLMSource = Literal["codex", "bedrock"]
 
 # Load environment variables from .env file
 env_path = Path(__file__).parent.parent / '.env'
@@ -33,58 +32,6 @@ class RateLimitConfig:
     password_failures_per_user: int = 10
     password_failures_per_ip: int = 30
     password_failure_window_s: int = 15 * 60
-
-
-@dataclass
-class LLMConfig:
-    # Which backend serves every completion (see web_app.llm). Set
-    # LLM_PROVIDER in .env to switch without a code change.
-    api_source: LLMSource = field(default_factory=lambda: getenv("LLM_PROVIDER") or "codex")
-    sources: tuple[LLMSource, ...] = ("codex", "bedrock")
-    # Provider-agnostic capability tiers, resolved per provider by model_for().
-    tiers: tuple[str, ...] = ("weak", "medium", "strong")
-
-    # Codex CLI transport (shared by all apps that shell out to codex).
-    # Empty model strings mean "let codex CLI pick its native default".
-    codex_cli_command: str = "codex"
-    codex_cli_approval_policy: str = "never"
-    codex_cli_sandbox: str = "read-only"
-    codex_models: dict = field(default_factory=lambda: {
-        "weak":   "",
-        "medium": "",
-        "strong": "",
-    })
-
-    # Bedrock (Anthropic-on-AWS via boto3 / anthropic[bedrock] SDK).
-    # AWS auth comes from the standard AWS credential chain; AWS_REGION must be set.
-    # Values may be inference-profile ARNs or anthropic.<model> IDs.
-    # Bedrock model IDs / inference-profile ARNs. Inference-profile ARNs are
-    # required when your IAM policy only grants InvokeModel on the profile,
-    # not on the bare foundation-model ID — set BEDROCK_{TIER}_MODEL in .env
-    # to override per-environment without committing the ARN.
-    bedrock_models: dict = field(default_factory=lambda: {
-        "weak":   getenv("BEDROCK_WEAK_MODEL")   or "anthropic.claude-haiku-4-5",
-        "medium": getenv("BEDROCK_MEDIUM_MODEL") or "anthropic.claude-sonnet-4-6",
-        "strong": getenv("BEDROCK_STRONG_MODEL") or "anthropic.claude-opus-4-7",
-    })
-    # Socket-level timeouts/retries for the boto3 bedrock-runtime client. Without
-    # these, a stalled connection hangs the calling thread forever (boto3's
-    # defaults are a 60s connect timeout but an unbounded read, plus retries).
-    # read_timeout is supplied per-call from the role's timeout_s; these are the
-    # connect ceiling and retry cap that apply to every call.
-    bedrock_connect_timeout_s: float = 10.0
-    bedrock_max_attempts: int = 2
-
-    def model_for(self, tier: str) -> str:
-        """Resolve a tier (``weak``/``medium``/``strong``) to a concrete model
-        name for the currently-configured ``api_source``. Unknown tiers fall
-        back to ``medium``.
-        """
-        models = {
-            "codex":    self.codex_models,
-            "bedrock":  self.bedrock_models,
-        }.get(self.api_source, self.codex_models)
-        return models.get(tier, models.get("medium", ""))
 
 
 @dataclass
@@ -636,11 +583,7 @@ class ConfigManager:
         self.api_helper_sync_source = f"nabicat.site:/home/{self.app_user}/.nabicat"
         self.api_helper_sync_rsync_path = f"sudo -u {self.app_user} rsync"
         self.api_helper_sync_excludes = ("backups/", "data/logs/")
-        self.api_llm_timeout_s = 120.0
-        self.api_llm_default_tier = "medium"
         self.api_helper_timeout_s = 130.0
-        self.api_llm_approval_policy = "never"
-        self.api_llm_sandbox = "read-only"
         self.gunicorn_workers = 4
         self.gunicorn_worker_class = "gthread"
         self.gunicorn_threads = 8
@@ -820,7 +763,6 @@ class ConfigManager:
         # Largest request body accepted by routes that take no uploads; upload
         # routes get their own caps (see NabicatRequest in app.py).
         self.request_max_bytes = 10 * 1024 * 1024
-        self.llm = LLMConfig()
         self.tubio = TubioConfig(lambda: self.save_data_path)
         self.todoist = TodoistConfig()
         self.rate_limits = RateLimitConfig()

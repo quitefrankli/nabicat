@@ -20,8 +20,6 @@
 
 * Production resource safety: a separate debug/test web app is permitted as described above. Keep its resource use modest, reuse existing diagnostics, and keep tests and investigative commands narrowly scoped. Avoid full test suites, large generated media/transcodes, load tests, or other resource-intensive work unless explicitly requested.
 
-* LLM features call `web_app.llm.complete` with a provider-neutral `LLMRequest` (capability tier, not model name). Never import a specific provider or branch on `api_source` outside `web_app/llm/`.
-
 * Logging and auditability:
     - Emit application logs through `web_app.logging_utils.log_event`; do not call `logging.debug/info/warning/error/exception/critical/log` directly.
     - Every event must have a stable dotted event name and the owning subapp in `app`. `log_event` always includes `app`, `ip`, and `user` (nullable), and automatically adds the request correlation ID when called during a request.

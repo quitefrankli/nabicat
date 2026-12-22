@@ -101,7 +101,7 @@ def test_web_launcher_keeps_minimal_option_surface():
     result = CliRunner().invoke(web_main.cli_start, ["--help"])
 
     assert result.exit_code == 0
-    for option in ("--debug", "--port", "--llm-source", "--help"):
+    for option in ("--debug", "--port", "--help"):
         assert option in result.output
     for removed_option in (
         "--host",

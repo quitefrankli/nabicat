@@ -6,7 +6,6 @@ import subprocess
 import logging
 import os
 import uuid
-import time
 from datetime import datetime
 from functools import wraps
 
@@ -16,7 +15,6 @@ from werkzeug.datastructures import FileStorage
 from web_app.data_interface import DataInterface
 from web_app.auth import parse_request, authenticate_user, generate_ephemeral_keypair, limiter
 from web_app.backup import run_full_backup
-from web_app.llm import LLMError, LLMRequest, active_provider_name, complete
 from web_app.file_store.data_interface import DataInterface as FileStoreDataInterface
 from web_app.config import ConfigManager
 from web_app.errors import APIError, AuthenticationError
@@ -426,55 +424,3 @@ def api_handshake():
         "expires_in": ConfigManager().ephemeral_key_ttl_s,
         "algorithm": "RSA-2048-OAEP-SHA256/AES-256-GCM"
     }), 200
-
-
-@api_api.route("/llm", methods=["POST"])
-def api_llm():
-    started = time.monotonic()
-    username = None
-    try:
-        body = parse_request(require_login=True, require_admin=True)
-        username = body["username"]
-        if not isinstance(body.get("input"), str) or not body["input"].strip():
-            raise APIError("Invalid field: input")
-        for field in ("model", "effort"):
-            value = body.get(field)
-            if field in body and (not isinstance(value, str) or not value.strip()):
-                raise APIError(f"Invalid field: {field}")
-    except APIError as error:
-        log_event("api", "api.llm.rejected", level=logging.WARNING,
-                  user=username, reason=error.reason,
-                  error_type=type(error).__name__, exc_info=True)
-        return jsonify({"error": "Invalid credentials or request fields"}), (
-            error.status if isinstance(error, AuthenticationError) else 400
-        )
-
-    config = ConfigManager()
-    # "model" names a provider-neutral tier or, failing that, a concrete model.
-    model = body.get("model", config.api_llm_default_tier)
-    is_tier = model in config.llm.tiers
-    try:
-        output = complete(LLMRequest(
-            prompt=body["input"],
-            tier=model if is_tier else config.api_llm_default_tier,
-            model=None if is_tier else model,
-            effort=body.get("effort"),
-            timeout_s=config.api_llm_timeout_s,
-            agent="api",
-            isolated=True,
-        ))
-    except LLMError as error:
-        status = {"timeout": 504, "unavailable": 503}.get(error.reason, 502)
-        # A fresh exception omits provider diagnostics and exception chains.
-        safe_error = LLMError("LLM request failed", reason=error.reason)
-        log_event("api", "api.llm.failed", level=logging.ERROR, user=username,
-                  provider=active_provider_name(), reason=error.reason, status=status,
-                  error_type=type(error).__name__, exc_info=safe_error,
-                  duration_s=time.monotonic() - started)
-        return jsonify({"error": "LLM request failed", "reason": error.reason}), status
-
-    log_event("api", "api.llm.completed", user=username, status=200,
-              provider=active_provider_name(),
-              input_chars=len(body["input"]), output_chars=len(output),
-              duration_s=time.monotonic() - started)
-    return jsonify({"success": True, "output": output}), 200
