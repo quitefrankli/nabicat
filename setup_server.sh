@@ -15,11 +15,14 @@ function run_client_side()
 
 	# setup user on server
 	ssh ubuntu@$SERVER_IP_ADDR -t "sudo useradd -m $USER && sudo adduser $USER sudo && sudo cp -r ~/.ssh /home/$USER/ && sudo chown -R $USER:$USER /home/$USER && sudo chsh $USER -s /bin/bash && echo \"$USER ALL=(ALL) NOPASSWD: ALL\" | sudo tee -a /etc/sudoers"
-	# web_app needs to be able to push to github, so we need to sync ssh key across
-	scp ~/.ssh/id_rsa* $SERVER_IP_ADDR:~/.ssh/
+	# The server only downloads this repo, so it gets its own key instead of a copy of yours.
+	ssh $SERVER_IP_ADDR 'ssh-keygen -q -t ed25519 -N "" -C nabicat-server -f ~/.ssh/id_ed25519'
 	# assuming the local .env file is appropriately populated
 	scp .env $SERVER_IP_ADDR:~/.env
 
+	{ set +x; } 2>/dev/null
+	echo "Add this as a deploy key, without write access, at https://github.com/quitefrankli/nabicat/settings/keys"
+	ssh $SERVER_IP_ADDR 'cat ~/.ssh/id_ed25519.pub'
 )
 
 function run_server_side()

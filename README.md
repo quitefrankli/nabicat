@@ -68,13 +68,16 @@ uv run --locked pytest tests/ui/ # run ui tests in headless mode
 
 ## Cloud Setup
 
-register host .ssh creds as github ssh key
-
-then run client side setup
+run client side setup
 
 `source setup_server.sh && run_client_side`
 
 The server runs on Oracle Cloud (OCI); the infrastructure lives in `terraform/oci`.
+
+The setup ends by printing the server's own public key. Add it to the repository as a
+[deploy key](https://github.com/quitefrankli/nabicat/settings/keys) without write access,
+so the server can download the code but not change it. Your own key never goes on the
+server; you still log in with it over SSH.
 
 register the generated ip address with your domain name
 `export SERVER_IP_ADDR=$(terraform -chdir=terraform/oci output server_ip_addr | sed 's/\"//g')`
