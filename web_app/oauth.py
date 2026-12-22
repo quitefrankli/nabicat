@@ -102,7 +102,7 @@ def _client_authenticated():
                 reason="malformed_authorization_header",
             )
             return False
-    client_id_match = hmac.compare_digest(client_id, actions.client_id)
+    client_id_match = hmac.compare_digest(client_id.encode(), actions.client_id.encode())
     if not client_id_match:
         log_event(
             "oauth", "oauth.client_authentication_failed",
@@ -125,7 +125,7 @@ def _client_authenticated():
             return False
     else:
         authenticated = hmac.compare_digest(
-            client_secret, actions.client_secret
+            client_secret.encode(), actions.client_secret.encode()
         )
     if not authenticated:
         log_event(
@@ -145,7 +145,10 @@ def _store_token(prefix: str, token: str, metadata: dict, ttl: int):
     redis = get_redis()
     key = prefix + _digest(token)
     redis.set(key, json.dumps(metadata), ex=ttl)
-    redis.sadd(_USER_TOKENS_PREFIX + metadata["username"], key)
+    index_key = _USER_TOKENS_PREFIX + metadata["username"]
+    redis.sadd(index_key, key)
+    # Refresh tokens live longest, so the index outlives every token it lists.
+    redis.expire(index_key, ConfigManager().gpt_actions.refresh_token_ttl_s)
 
 
 def _issue_tokens(username: str, scope: str):
@@ -174,8 +177,13 @@ def _issue_tokens(username: str, scope: str):
 
 
 def _consume(key: str):
-    raw = get_redis().getdel(key)
-    return json.loads(raw) if raw else None
+    redis = get_redis()
+    raw = redis.getdel(key)
+    if not raw:
+        return None
+    metadata = json.loads(raw)
+    redis.srem(_USER_TOKENS_PREFIX + metadata["username"], key)
+    return metadata
 
 
 def revoke_user_tokens(username: str):
@@ -274,10 +282,9 @@ def _create_authorization_redirect(redirect_uri: str, state: str):
         "redirect_uri": redirect_uri,
         "scope": ConfigManager().gpt_actions.read_scope,
     }
-    get_redis().set(
-        _CODE_PREFIX + _digest(code),
-        json.dumps(metadata),
-        ex=ConfigManager().gpt_actions.authorization_code_ttl_s,
+    _store_token(
+        _CODE_PREFIX, code, metadata,
+        ConfigManager().gpt_actions.authorization_code_ttl_s,
     )
     return _redirect(redirect_uri, code=code, state=state)
 
@@ -295,15 +302,8 @@ def token():
         code = request.form.get("code", "")
         key = _CODE_PREFIX + _digest(code)
         raw = get_redis().get(key)
-        if not raw:
-            log_event(
-                "oauth", "oauth.token_exchange_rejected",
-                level=logging.WARNING, grant_type="authorization_code",
-                reason="invalid_or_expired_code",
-            )
-            return _json_error("invalid_grant", "Code is invalid or expired", 400)
-        metadata = json.loads(raw)
-        if (
+        metadata = json.loads(raw) if raw else None
+        if metadata is not None and (
             metadata["client_id"] != ConfigManager().gpt_actions.client_id
             or metadata["redirect_uri"] != request.form.get("redirect_uri")
         ):
@@ -313,7 +313,15 @@ def token():
                 reason="code_binding_mismatch",
             )
             return _json_error("invalid_grant", "Code binding does not match", 400)
+        # A concurrent exchange may already have used the code.
         metadata = _consume(key)
+        if metadata is None:
+            log_event(
+                "oauth", "oauth.token_exchange_rejected",
+                level=logging.WARNING, grant_type="authorization_code",
+                reason="invalid_or_expired_code",
+            )
+            return _json_error("invalid_grant", "Code is invalid or expired", 400)
     elif grant_type == "refresh_token":
         metadata = _consume(
             _REFRESH_PREFIX + _digest(request.form.get("refresh_token", ""))

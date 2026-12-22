@@ -43,7 +43,8 @@ def _list_tools(_params: dict) -> dict:
 
 
 def _call_tool(params: dict) -> dict:
-    tool = TOOLS.get(params.get("name"))
+    name = params.get("name")
+    tool = TOOLS.get(name) if isinstance(name, str) else None
     if tool is None:
         raise _InvalidParams("Unknown tool")
     arguments = params.get("arguments") or {}
@@ -73,7 +74,7 @@ def _error(request_id, code: int, message: str, status: int = 200):
 def endpoint():
     try:
         message = json.loads(request.get_data())
-    except ValueError:
+    except (ValueError, RecursionError):
         return _error(None, PARSE_ERROR, "Parse error", 400)
     if (
         not isinstance(message, dict)

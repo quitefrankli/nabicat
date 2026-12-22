@@ -71,9 +71,7 @@ def _request_user() -> str | None:
 def _request_ip() -> str | None:
     if not flask.has_request_context():
         return None
-    forwarded = flask.request.headers.getlist("X-Forwarded-For")
-    if forwarded:
-        return forwarded[0]
+    # Already corrected by ProxyFix; the raw X-Forwarded-For header is client-controlled.
     return flask.request.remote_addr
 
 

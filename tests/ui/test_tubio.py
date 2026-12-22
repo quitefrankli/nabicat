@@ -795,7 +795,7 @@ def test_regular_playlist_converts_and_prefetches_next_track(tubio_player_page):
     assert result == {
         "requests": [
             {"url": "/tubio/audio/202/cache", "method": "POST"},
-            {"url": "/audio/202", "method": "GET"},
+            {"url": "/audio/202?stream=1", "method": "GET"},
         ],
         "nextIsCached": "true",
     }
@@ -854,7 +854,7 @@ def test_surprise_playlist_converts_and_prefetches_next_track(tubio_player_page)
     assert result == {
         "requests": [
             {"url": "/tubio/audio/202/cache", "method": "POST"},
-            {"url": "/audio/202", "method": "GET"},
+            {"url": "/audio/202?stream=1", "method": "GET"},
         ],
         "nextIsCached": "true",
     }

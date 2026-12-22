@@ -36,7 +36,7 @@ def storage(client, monkeypatch, tmp_path):
     def request(operation, username="alice", **payload):
         if operation == 'push':
             with client.application.app_context():
-                token = issue_api_token(username)
+                token = issue_api_token(DataInterface().load_users()[username])
             data = payload.pop('data', b'')
             encoding = payload.pop('encoding', 'identity')
             return client.post('/api/push', data=data, query_string=payload, headers={
@@ -69,7 +69,7 @@ def test_upload_stream_without_tell(storage, client, monkeypatch, encoding):
     events = []
     monkeypatch.setattr(api, 'log_event', lambda *args, **kwargs: events.append((args, kwargs)))
     with client.application.app_context():
-        token = issue_api_token(alice.id)
+        token = issue_api_token(alice)
     response = client.post('/api/push?name=video.mp4', environ_overrides={
         'wsgi.input': Body(), 'wsgi.input_terminated': True,
     }, headers={
@@ -110,7 +110,7 @@ def test_binary_upload_rejects_json_and_allows_empty_files(storage, client):
     assert request('push', name='empty.mp4', data=b'').status_code == 200
     assert store.open_blob(store.get_file('empty.mp4', alice)).read() == b''
     with client.application.app_context():
-        token = issue_api_token(alice.id)
+        token = issue_api_token(alice)
     response = client.post('/api/push', json={'name': 'empty.mp4', 'data': 'old payload'},
                            headers={'Authorization': f'Bearer {token}'})
     assert response.status_code == 400

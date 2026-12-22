@@ -3,7 +3,6 @@ import flask_login
 import logging
 import re
 
-from typing import * # type: ignore
 from flask import request, Blueprint, render_template
 
 from web_app.data_interface import DataInterface

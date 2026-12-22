@@ -27,7 +27,7 @@ class TestLoginRoute:
         assert response.status_code == 302
         assert response.location.endswith('/apps')
         with client.session_transaction() as session:
-            assert session.get('_user_id') == user.id
+            assert session.get('_user_id') == user.get_id()
 
     @pytest.mark.parametrize('stored_password', [
         'legacy-password', '', 'nabicat$', 'nabicat$invalid',

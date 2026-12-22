@@ -9,7 +9,7 @@ from web_app.users import User
 def _login(client_, auth_loader, *, is_admin):
     user = auth_loader(User("admin" if is_admin else "alice", "pw", "folder", is_admin=is_admin))
     with client_.session_transaction() as session:
-        session["_user_id"] = user.id
+        session["_user_id"] = user.get_id()
         session["_fresh"] = True
 
 

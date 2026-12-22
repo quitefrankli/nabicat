@@ -23,7 +23,7 @@ def oauth_config(monkeypatch, oauth_user):
     users = UsersFile(root=[oauth_user])
     monkeypatch.setattr(
         "web_app.auth.login_manager._user_callback",
-        lambda username: users.get(username),
+        lambda user_id: oauth_user if user_id == oauth_user.get_id() else None,
     )
     monkeypatch.setattr(
         "web_app.oauth.DataInterface.load_users",
@@ -40,7 +40,7 @@ def oauth_user():
 
 def _login(client, user):
     with client.session_transaction() as session:
-        session["_user_id"] = user.id
+        session["_user_id"] = user.get_id()
         session["_fresh"] = True
 
 
@@ -453,11 +453,26 @@ def test_action_writes_return_structured_validation_and_idempotency_errors(
     assert missing.get_json()["error"] == "not_found"
 
 
+def _authorize_again(client, user):
+    """Consent is remembered, so a second request returns a code straight away."""
+    _login(client, user)
+    response = client.get("/oauth/authorize", query_string={
+        "response_type": "code", "client_id": "chatgpt", "scope": "todoist.goals.read",
+        "redirect_uri": "https://chat.openai.com/aip/callback", "state": "again",
+    })
+    return response.location.split("code=", 1)[1].split("&", 1)[0]
+
+
+def test_non_ascii_client_id_is_rejected(client, oauth_config):
+    response = client.post("/oauth/token", data={"client_id": "ché", "client_secret": "secret"})
+    assert response.status_code == 401
+
+
 def test_account_revocation_removes_all_user_tokens(client, oauth_config, oauth_user):
     response = _authorize(client, oauth_user)
     code = response.location.split("code=", 1)[1].split("&", 1)[0]
     access_token = _exchange(client, code).get_json()["access_token"]
-    _login(client, oauth_user)
+    pending = _authorize_again(client, oauth_user)
 
     with patch("web_app.auth.DataInterface.load_users",
                return_value=UsersFile(root=[oauth_user])):
@@ -467,3 +482,4 @@ def test_account_revocation_removes_all_user_tokens(client, oauth_config, oauth_
         "/actions/todoist/goals",
         headers={"Authorization": f"Bearer {access_token}"},
     ).status_code == 401
+    assert _exchange(client, pending).status_code == 400

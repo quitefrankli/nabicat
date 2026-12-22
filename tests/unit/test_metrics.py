@@ -91,7 +91,7 @@ class TestMetricsLastModified:
         mock_di.load_data.return_value = test_metrics
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         response = client.get('/metrics/')
 
@@ -121,7 +121,7 @@ class TestMetricsLastModified:
         mock_di.edit_data = _mock_edit_data(metrics)
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         response = client.post('/metrics/edit', data={
             'metric_id': '1',
@@ -152,7 +152,7 @@ class TestMetricsLastModified:
         mock_di.edit_data = _mock_edit_data(metrics)
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         response = client.post('/metrics/log', data={
             'metric_id': '1',
@@ -174,7 +174,7 @@ def real_metrics(client, auth_mock, unlocked_keyholder, test_user):
     from web_app.metrics.data_interface import DataInterface
 
     with client.session_transaction() as sess:
-        sess['_user_id'] = auth_mock.id
+        sess['_user_id'] = auth_mock.get_id()
     client.post('/metrics/new', data={'name': 'Blood Pressure', 'units': 'mmHg', 'description': ''})
     return lambda: DataInterface().load_data(test_user).metrics[0]
 
@@ -249,7 +249,7 @@ def test_metrics_mutations_use_partial_page_updates():
     script = open('web_app/metrics/static/script.js').read()
 
     assert 'data-async-mutation' in template
-    assert 'refreshMetricsPage' in script
+    assert 'refreshPageContent' in script
     assert 'window.location.reload' not in script
 
 

@@ -2,7 +2,7 @@ import logging
 import random
 
 from datetime import datetime, timedelta, timezone
-from flask import render_template, request
+from flask import request
 
 from web_app.config import ConfigManager
 from web_app.auth import cur_user, limiter
@@ -11,8 +11,9 @@ from web_app.tubio import tubio_api
 from web_app.tubio.audio_downloader import AudioDownloader
 from web_app.tubio.data_interface import DataInterface, Playlist
 from web_app.tubio.routes.playlists import (
+    accessible_audio,
     get_cached_yt_vid_ids,
-    get_playlists_data,
+    library_html,
 )
 from web_app.tubio.routes.temporary import (
     favourite_temporary_track,
@@ -25,12 +26,8 @@ def _surprise_key() -> str:
     return ConfigManager().tubio.surprise_playlist_storage_key
 
 
-def _active_surprise(
-    *,
-    touch: bool = False,
-    data: DataInterface | None = None,
-) -> Playlist | None:
-    data = data or DataInterface()
+def _active_surprise(data: DataInterface) -> Playlist | None:
+    """The active Discover playlist, counting this as activity."""
     now = datetime.now(timezone.utc)
     with data.edit_metadata() as metadata:
         user_metadata = metadata.users.get(cur_user().id)
@@ -39,21 +36,16 @@ def _active_surprise(
         playlist = user_metadata.get_temporary_playlist(_surprise_key(), now)
         if playlist is None:
             return None
-        if touch:
-            playlist.last_active = now
+        playlist.last_active = now
         return playlist.model_copy(deep=True)
 
 
-def _surprise_payload(
-    playlist: Playlist,
-    *,
-    data: DataInterface | None = None,
-) -> dict:
+def _surprise_payload(playlist: Playlist, *, data: DataInterface) -> dict:
     return temporary_playlist_payload(
         "surprise",
         playlist,
         "surprise_playlist.html",
-        data=data or DataInterface(),
+        data=data,
     )
 
 
@@ -62,16 +54,9 @@ def _resolve_surprise_seed(
     *,
     data: DataInterface,
 ) -> tuple[str | None, str | None, int | None]:
-    with data.edit_metadata() as metadata:
-        user_metadata = metadata.users.get(cur_user().id)
-        audio = metadata.audios.get(seed_crc)
-        if (
-            user_metadata is None
-            or audio is None
-            or not user_metadata.touch_accessible(seed_crc)
-        ):
-            return None, "Track not found", 404
-        audio = audio.model_copy(deep=True)
+    audio = accessible_audio(data, seed_crc)
+    if audio is None:
+        return None, "Track not found", 404
     if audio.yt_video_id:
         return audio.yt_video_id, None, None
 
@@ -133,6 +118,7 @@ def _pick_surprise_candidates(
         remaining = list(owned_ids - set(seeds))
         random.shuffle(remaining)
         seeds.extend(remaining)
+        seeds = seeds[:cfg.surprise_max_seeds]
 
     selected = []
     log_event(
@@ -174,14 +160,8 @@ def _pick_surprise_candidates(
     return selected
 
 
-def _grow_surprise(
-    playlist: Playlist,
-    count: int | None = None,
-    *,
-    data: DataInterface | None = None,
-):
-    data = data or DataInterface()
-    count = count or ConfigManager().tubio.surprise_grow_batch_size
+def _grow_surprise(playlist: Playlist, *, data: DataInterface):
+    count = ConfigManager().tubio.surprise_grow_batch_size
     log_event(
         "tubio",
         "tubio.surprise_grow_started",
@@ -243,7 +223,7 @@ def _grow_surprise(
 @tubio_api.route("/surprise", methods=["GET"])
 def get_surprise_playlist():
     data = DataInterface()
-    playlist = _active_surprise(touch=True, data=data)
+    playlist = _active_surprise(data)
     log_event("tubio", "tubio.surprise_restored", found=playlist is not None)
     return {
         "playlist": _surprise_payload(playlist, data=data) if playlist else None,
@@ -365,7 +345,7 @@ def create_surprise_playlist():
 @limiter.limit(lambda: ConfigManager().tubio.temporary_media_rate_limit)
 def grow_surprise_playlist():
     data = DataInterface()
-    playlist = _active_surprise(touch=True, data=data)
+    playlist = _active_surprise(data)
     if playlist is None:
         log_event(
             "tubio",
@@ -393,10 +373,7 @@ def favourite_surprise_track(crc: int):
         "success": True,
         "crc": crc,
         "playlist": _surprise_payload(playlist, data=data),
-        "library_html": render_template(
-            "playlists.html",
-            playlists=get_playlists_data(cur_user(), data=data),
-        ),
+        "library_html": library_html(data),
     }
 
 
@@ -404,7 +381,7 @@ def favourite_surprise_track(crc: int):
 @limiter.limit(lambda: ConfigManager().tubio.temporary_media_rate_limit)
 def save_surprise_playlist():
     data = DataInterface()
-    playlist = _active_surprise(touch=True, data=data)
+    playlist = _active_surprise(data)
     if playlist is None:
         log_event(
             "tubio",
@@ -464,10 +441,5 @@ def save_surprise_playlist():
         "success": True,
         "message": f'Saved playlist "{playlist_name}"',
         "playlist_name": playlist_name,
-        "saved_count": saved_count,
-        "skipped": [],
-        "library_html": render_template(
-            "playlists.html",
-            playlists=get_playlists_data(cur_user(), data=data),
-        ),
+        "library_html": library_html(data),
     }

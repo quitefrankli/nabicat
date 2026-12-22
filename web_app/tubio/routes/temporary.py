@@ -31,7 +31,7 @@ def reserve_audio_metadata(metadata: Metadata, candidate: dict) -> int:
             )
             return audio.crc
 
-    attempts = ConfigManager().tubio.surprise_crc_collision_attempts
+    attempts = ConfigManager().tubio.crc_collision_attempts
     for attempt in range(attempts):
         discriminator = video_id if attempt == 0 else f"{video_id}:{attempt}"
         crc = binascii.crc32(discriminator.encode())

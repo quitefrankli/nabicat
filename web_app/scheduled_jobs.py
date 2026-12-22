@@ -12,9 +12,8 @@ from pathlib import Path
 
 import click
 
+from web_app.backup import run_full_backup
 from web_app.config import ConfigManager
-from web_app.data_interface import DataInterface
-from web_app.data_registry import get_all_data_interfaces
 from web_app.encryption.errors import EncryptedDataLocked
 from web_app.logging_utils import configure_logging, log_event
 from web_app.redis_client import ensure_local_redis
@@ -26,12 +25,7 @@ def run_backup() -> None:
     log_event("system", "backup.started", source="systemd", job_id=job_id)
     try:
         ensure_local_redis()
-        data_interface = DataInterface()
-        backup_dir = data_interface.generate_backup_dir()
-        data_interface.backup_data(backup_dir)
-        subapp_interfaces = get_all_data_interfaces()
-        for data_interface_class in subapp_interfaces:
-            data_interface_class().backup_data(backup_dir)
+        data_interfaces = run_full_backup()
     except Exception as error:
         log_event(
             "system",
@@ -57,7 +51,7 @@ def run_backup() -> None:
         "backup.completed",
         source="systemd",
         job_id=job_id,
-        data_interfaces=len(subapp_interfaces) + 1,
+        data_interfaces=data_interfaces,
     )
 
 

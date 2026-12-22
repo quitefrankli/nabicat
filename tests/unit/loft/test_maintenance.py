@@ -19,7 +19,7 @@ def maintenance_api(client, projects_dir):
 
     def call(payload, username="admin"):
         with client.application.app_context():
-            token = issue_api_token(username)
+            token = issue_api_token(next(user for user in users if user.id == username))
         return client.post("/api/maintenance", json=payload,
                            headers={"Authorization": f"Bearer {token}"})
 
@@ -30,7 +30,7 @@ def test_backfill_is_dry_run_by_default_then_applies_once(maintenance_api, proje
     di = DataInterface()
     alice = User("alice", "x", "fa", is_admin=False)
     proj, post = di.create_gallery_post(alice, "Cats", "Legacy", "")
-    di.add_gallery_images(alice, proj, post, [_png_file_storage("nap.png", size=(1600, 800))])
+    di.add_gallery_media(alice, proj, post, [_png_file_storage("nap.png", size=(1600, 800))])
     # Simulate an item uploaded before thumbnails existed.
     thumb_path = projects_dir / proj / post / "thumbs" / "nap.webp.webp"
     thumb_path.unlink()

@@ -1,17 +1,27 @@
 import binascii
-import logging
+import subprocess
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel
 from pydantic import Field
 from copy import deepcopy
-from pydub import AudioSegment
 
 from web_app.data_interface import DataClass, DataInterface as BaseDataInterface, OrphanScan
 from web_app.users import User
 from web_app.config import ConfigManager
 from web_app.logging_utils import log_event
+
+
+class UploadRejectedError(Exception):
+    """An upload that cannot become a track; its message is shown to the user."""
+
+    def __init__(self, message: str, *, reason: str):
+        super().__init__(message)
+        self.reason = reason
 
 
 class Playlist(BaseModel):
@@ -108,6 +118,18 @@ class UserMetadata(BaseModel):
             del self.playlists[storage_key]
         return playlist
 
+    def _accessible_playlists(self, audio_crc: int, now: datetime | None = None) -> list[Playlist]:
+        """The regular and active temporary playlists holding the track."""
+        return [
+            playlist
+            for playlist in self.playlists.values()
+            if audio_crc in playlist.audio_crcs and not playlist.is_expired(now)
+        ]
+
+    def can_access(self, audio_crc: int) -> bool:
+        """Read-only touch_accessible, for requests that don't count as use."""
+        return bool(self._accessible_playlists(audio_crc))
+
     def touch_accessible(self, audio_crc: int, now: datetime | None = None) -> bool:
         """Whether this user may use the track, marking temporary use as activity.
 
@@ -116,16 +138,11 @@ class UserMetadata(BaseModel):
         last_active refreshed. Call inside edit_metadata() so that is saved.
         """
         now = now or datetime.now(timezone.utc)
-        accessible = False
-        for playlist in self.playlists.values():
-            if audio_crc not in playlist.audio_crcs:
-                continue
-            if playlist.last_active is None:
-                accessible = True
-            elif not playlist.is_expired(now):
+        playlists = self._accessible_playlists(audio_crc, now)
+        for playlist in playlists:
+            if playlist.last_active is not None:
                 playlist.last_active = now
-                accessible = True
-        return accessible
+        return bool(playlists)
 
     def set_playback_trim(self, audio_crc: int, start_s: float, end_s: float) -> None:
         if start_s == 0 and end_s == 0:
@@ -205,47 +222,114 @@ class DataInterface(BaseDataInterface):
                     return audio
             raise ValueError(f"Audio with yt_video_id {yt_video_id} does not exist.")
         
-    def save_audio(self, title: str, audio_data: bytes, ext: str) -> int:
-        crc = binascii.crc32(audio_data)
+    @staticmethod
+    def _run_media_command(cmd: list[str], timeout_s: float) -> str:
+        try:
+            return subprocess.run(
+                cmd, capture_output=True, text=True, timeout=timeout_s, check=True,
+            ).stdout
+        except subprocess.TimeoutExpired:
+            raise UploadRejectedError(
+                "That file takes too long to convert. Try a shorter one.",
+                reason="conversion_timeout",
+            ) from None
+        except subprocess.CalledProcessError:
+            raise UploadRejectedError(
+                "That file could not be read as audio.", reason="unreadable_audio",
+            ) from None
 
-        if crc in self.get_metadata().audios:
-            log_event(
-                "tubio", "tubio.audio_save_skipped",
-                level=logging.WARNING, crc=crc, reason="already_exists",
+    def _transcode_upload(self, source: Path, ext: str, output: Path) -> None:
+        """Convert source to m4a, refusing audio over the maximum duration.
+
+        The source's own duration can't be trusted, so at most a second more
+        than the limit is converted and the result is measured.
+        """
+        config = ConfigManager().tubio
+        max_s = config.upload_max_duration.total_seconds()
+        self._run_media_command([
+            "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y",
+            "-protocol_whitelist", "file", "-f", ext, "-i", str(source),
+            "-map", "0:a:0", "-map_metadata", "-1", "-t", str(max_s + 1),
+            "-b:a", config.upload_transcode_bitrate,
+            "-f", config.upload_transcode_format, str(output),
+        ], config.upload_transcode_timeout_s)
+        duration_s = float(self._run_media_command([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "csv=p=0", str(output),
+        ], config.upload_probe_timeout_s))
+        if duration_s > max_s:
+            raise UploadRejectedError(
+                f"Uploads can be at most {max_s / 3600:g} hours long.",
+                reason="audio_too_long",
             )
-            return crc  # already exists
 
-        audio_path = self.app_audio_dir / f"{crc}.{ext}"
-        audio_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(audio_path, 'wb') as f:
-            f.write(audio_data)
+    @contextmanager
+    def _staged_upload(self, stream: BinaryIO, ext: str) -> Iterator[tuple[int, Path]]:
+        """Yield the upload's CRC and its audio as m4a, in a file that lasts for the block."""
+        stem = self.app_audio_dir / f"upload-{self.generate_random_string()}"
+        source, staged = stem.with_suffix(f".source.{ext}"), stem.with_suffix(".m4a")
+        try:
+            self.atomic_write(source, stream=stream)
+            crc = 0
+            with source.open("rb") as uploaded:
+                while chunk := uploaded.read(ConfigManager().atomic_write_chunk_size):
+                    crc = binascii.crc32(chunk, crc)
+            if ext == "m4a":
+                source.replace(staged)
+            else:
+                self._transcode_upload(source, ext, staged)
+            yield crc, staged
+        finally:
+            source.unlink(missing_ok=True)
+            staged.unlink(missing_ok=True)
 
-        if ext != 'm4a':
-            # convert to m4a (slow transcode — kept outside the metadata lock)
-            audio = AudioSegment.from_file(audio_path, format=ext)
-            output_path = self.app_audio_dir / f"{crc}.m4a"
-            config = ConfigManager().tubio
-            audio.export(
-                output_path,
-                format=config.upload_transcode_format,
-                bitrate=config.upload_transcode_bitrate,
-            )
-            audio_path.unlink()  # remove original file
+    def save_upload(
+        self,
+        user: User,
+        title: str,
+        stream: BinaryIO,
+        ext: str,
+        playlist_name: str | None = None,
+    ) -> tuple[int, str]:
+        """Store an uploaded file as a track in one of the user's playlists.
 
-        self.upsert_audio_metadata(AudioMetadata(crc=crc, title=title, is_cached=True))
+        Returns its crc and the playlist's name: the default one if playlist_name
+        doesn't exist. Uploading a file the user already has reuses its track.
+        """
+        with self._staged_upload(stream, ext) as (content_crc, staged):
+            # One edit adds the track and its playlist entry, so that a concurrent
+            # cleanup never sees the track unreferenced.
+            with self.edit_metadata() as metadata:
+                user_metadata = metadata.get_user(user.id)
+                crc = self._upload_crc(metadata, user_metadata, content_crc)
+                if crc not in metadata.audios:
+                    staged.replace(self.audio_file(crc))
+                    metadata.audios[crc] = AudioMetadata(crc=crc, title=title, is_cached=True)
+                target = (
+                    user_metadata.get_regular_playlist(playlist_name) if playlist_name else None
+                ) or user_metadata.get_playlist()
+                user_metadata.add_to_playlist(crc, target.name)
+                return crc, target.name
 
-        return crc
-
-    def upsert_audio_metadata(self, audio_metadata: AudioMetadata) -> None:
-        """Single-shot upsert of one audio record (locked read-modify-write)."""
-        with self.edit_metadata() as metadata:
-            metadata.audios[audio_metadata.crc] = audio_metadata
+    @staticmethod
+    def _upload_crc(metadata: Metadata, user_metadata: UserMetadata, content_crc: int) -> int:
+        """The crc for an upload: its content's, unless a track the user can't
+        access has it. CRCs are easy to forge, so a match must not grant access."""
+        for attempt in range(ConfigManager().tubio.crc_collision_attempts):
+            crc = binascii.crc32(f":{attempt}".encode(), content_crc) if attempt else content_crc
+            if crc not in metadata.audios or user_metadata.can_access(crc):
+                return crc
+        raise RuntimeError("Could not reserve a unique audio identifier")
 
     def get_audio_path(self, crc: int, metadata: Metadata|None = None) -> Path:
         metadata = self.get_metadata() if metadata is None else metadata
         if crc not in metadata.audios:
             raise ValueError(f"Audio with crc {crc} does not exist.")
 
+        return self.audio_file(crc)
+
+    def audio_file(self, crc: int) -> Path:
+        """Where the track's audio is stored, whether or not it exists."""
         return self.app_audio_dir / f"{crc}.m4a"
 
     def get_thumbnail_path(self, crc: int) -> Path:
@@ -265,7 +349,7 @@ class DataInterface(BaseDataInterface):
 
     def orphan_scan(self) -> OrphanScan:
         audios = self.get_metadata().audios
-        audio_paths = {crc: self.app_audio_dir / f"{crc}.m4a" for crc in audios}
+        audio_paths = {crc: self.audio_file(crc) for crc in audios}
         return OrphanScan(
             directories=(self.app_audio_dir, self.app_thumbnails_dir),
             referenced=frozenset(audio_paths.values()) | {self.get_thumbnail_path(crc) for crc in audios},
@@ -309,7 +393,7 @@ class DataInterface(BaseDataInterface):
                     user_metadata.playback_trims.pop(crc, None)
 
         for crc in unused_crcs:
-            self.atomic_delete(self.app_audio_dir / f"{crc}.m4a")
+            self.atomic_delete(self.audio_file(crc))
             self.atomic_delete(self.get_thumbnail_path(crc))
             log_event("tubio", "tubio.unused_audio_deleted", crc=crc)
 

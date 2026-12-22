@@ -3,7 +3,7 @@ import gzip
 import json
 import logging
 import secrets
-from functools import cache, wraps
+from functools import cache
 from io import BytesIO
 
 import flask
@@ -59,9 +59,11 @@ def _delete_ephemeral_key(session_id: str) -> None:
 
 login_manager = flask_login.LoginManager()
 @login_manager.user_loader
-def user_loader(username: str) -> User | None:
-    users = DataInterface().load_users()
-    return users.get(username, None)
+def user_loader(folder: str) -> User | None:
+    return next(
+        (user for user in DataInterface().load_users().values() if user.folder == folder),
+        None,
+    )
 
 @login_manager.unauthorized_handler
 def unauthorized_handler():
@@ -95,27 +97,6 @@ def from_req(key: str) -> str:
     val = request.form[key] if key in request.form else request.args[key]
     return val.encode('ascii', 'ignore').decode('ascii')
 
-def admin_only(failure_redirect: str):
-    def _admin_only(func):
-        @wraps(func)
-        def decorated_view(*args, **kwargs):
-            if not flask_login.current_user.is_admin:
-                flask.flash('You must be an admin to access this page', category='error')
-                return flask.redirect(flask.url_for(failure_redirect))
-
-            return func(*args, **kwargs)
-
-        return decorated_view
-    return _admin_only
-
-
-
-def get_ip() -> str:
-    if request.headers.getlist("X-Forwarded-For"):
-        return request.headers.getlist("X-Forwarded-For")[0]
-    else:
-        return request.remote_addr if request.remote_addr else "Unknown IP"
-    
 def cur_user() -> User:
     if not isinstance(flask_login.current_user, User):
         raise TypeError("Current user is not an instance of User")

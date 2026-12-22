@@ -1,13 +1,5 @@
 /* Todoist - Honeydew Theme Enhancements */
 
-/* Truncate button for long text */
-.truncate-button {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-}
-
 /* Custom accordion styling for honeydew theme */
 .accordion-button {
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -187,47 +179,12 @@
   overflow: hidden;
 }
 
-/* Priority indicators */
-.priority-high {
-  border-left-color: var(--hw-coral, #E07A5F) !important;
-}
-
-.priority-medium {
-  border-left-color: var(--hw-gold, #E9C46A) !important;
-}
-
-.priority-low {
-  border-left-color: var(--hw-sage-light, #A8C686) !important;
-}
-
 /* Chart container styling */
 .chart-container {
   background: rgba(255, 255, 255, 0.8);
   border-radius: 16px;
   min-height: 400px;
   padding: 1.5rem;
-}
-
-/* Velocity badge */
-.velocity-badge {
-  background: linear-gradient(135deg, var(--hw-peach, #F4A261) 0%, var(--hw-gold, #E9C46A) 100%);
-  color: white;
-  font-weight: 600;
-  padding: 0.5rem 1rem;
-  border-radius: 9999px;
-}
-
-/* Empty state for goals */
-.empty-goals {
-  text-align: center;
-  padding: 3rem;
-  color: var(--hw-text-muted, #8A9A8A);
-}
-
-.empty-goals i {
-  font-size: 4rem;
-  opacity: 0.3;
-  margin-bottom: 1rem;
 }
 
 /* Form floating labels with icons */
@@ -251,41 +208,7 @@
   z-index: 2;
 }
 
-/* Status badges */
-.status-completed {
-  background: linear-gradient(135deg, var(--hw-sage, #87A878) 0%, var(--hw-sage-light, #A8C686) 100%);
-}
-
-.status-pending {
-  background: linear-gradient(135deg, var(--hw-gold, #E9C46A) 0%, var(--hw-peach, #F4A261) 100%);
-}
-
 /* Data points styling */
 .border-start.border-4 {
   padding-left: 1rem !important;
-}
-
-/* Summary cards */
-.summary-stat {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(250, 249, 246, 0.9) 100%);
-  border: 1px solid rgba(135, 168, 120, 0.2);
-  border-radius: 16px;
-  padding: 1.5rem;
-  transition: all 0.3s ease;
-}
-
-.summary-stat:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 32px rgba(45, 74, 62, 0.1);
-}
-
-.summary-stat .stat-value {
-  font-size: 2rem;
-  font-weight: 700;
-  color: var(--hw-forest, #2D4A3E);
-}
-
-.summary-stat .stat-label {
-  color: var(--hw-text-secondary, #5A6B5A);
-  font-size: 0.875rem;
 }

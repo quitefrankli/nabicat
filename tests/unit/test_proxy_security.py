@@ -55,8 +55,8 @@ def test_proxy_pins_request_to_the_validated_address():
     session.get.return_value = response
     target = ResolvedWebTarget(
         url="https://example.com/",
-        allowed_hosts=frozenset({"example.com"}),
-        addresses={"example.com": ("93.184.216.34",)},
+        hostname="example.com",
+        addresses=("93.184.216.34",),
     )
 
     with patch("web_app.proxy.requests.Session", return_value=session):

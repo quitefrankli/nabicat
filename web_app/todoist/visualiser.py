@@ -36,15 +36,6 @@ def get_completions_per_week(completions: List[datetime]) -> Tuple[List[int], Li
 
     return completions_per_week, weeks
 
-def calculate_moving_averages(completions_per_week: List[int]) -> List[float]:
-    averages = []
-    window_size = 3
-    for i in range(len(completions_per_week)):
-        if i < window_size:
-            averages.append(0)
-        averages.append(sum(completions_per_week[i:i+window_size]) / float(window_size))
-    return averages
-
 def apply_smoothening(completions_per_week: List[int]) -> List[float]:
     window_size = 7
     polynomial_order = 1
@@ -73,7 +64,6 @@ def plot_velocity(goals: List[Goal]) -> str:
     completion_dates = [goal.completion_date for goal in goals]
 
     completions_per_week, weeks = get_completions_per_week(completion_dates)
-    # moving_averages = calculate_moving_averages(completions_per_week)
     smoothened = apply_smoothening(completions_per_week)
 
     df = DataFrame(data={'completion_date': completion_dates, 'completions': range(len(completion_dates))})
@@ -81,11 +71,6 @@ def plot_velocity(goals: List[Goal]) -> str:
                                    y=df['completions'], 
                                    name='cumulative completions',
                                    line=dict(color='green'))
-    # trace2 = graph_objects.Scatter(x=weeks, 
-    #                                y=completions_per_week, 
-    #                                name='completion velocity', 
-    #                                line=dict(dash='dot', color='black'))
-    # trace3 = graph_objects.Scatter(x=weeks, y=moving_averages, name='moving average')
     trace4 = graph_objects.Scatter(x=weeks, 
                                    y=smoothened, 
                                    name='smooth velocity',
@@ -98,8 +83,6 @@ def plot_velocity(goals: List[Goal]) -> str:
                                    line=dict(color='red'))
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     fig.add_trace(trace1)
-    # fig.add_trace(trace2, secondary_y=True)
-    # fig.add_trace(trace3, secondary_y=True)
     fig.add_trace(trace4, secondary_y=True)
     fig.add_trace(trace5, secondary_y=True)
     fig['layout'].update(title='Goal Completion Velocity')

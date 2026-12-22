@@ -7,6 +7,6 @@
 
 {% block scripts %}
   {{ super() }}
-  <script src="/metrics/static/script.js"></script>
-  <link rel="stylesheet" href="/metrics/static/style.css">
+  <script src="{{ url_for('metrics_api.static', filename='script.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('metrics_api.static', filename='style.css') }}">
 {% endblock %}

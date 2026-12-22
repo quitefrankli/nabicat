@@ -68,7 +68,7 @@ def auth_loader(monkeypatch):
         monkeypatch.setattr(
             login_manager,
             "_user_callback",
-            lambda username: user if username == user.id else None,
+            lambda user_id: user if user_id == user.get_id() else None,
         )
         return user
 

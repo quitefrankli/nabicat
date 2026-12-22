@@ -110,7 +110,7 @@ class TestDeleteAccountRoute:
         assert regular_user.id in users_file
 
         with logged_in_user.session_transaction() as session:
-            assert session.get('_user_id') == regular_user.id
+            assert session.get('_user_id') == regular_user.get_id()
 
     @patch('web_app.account_api.DataInterface')
     def test_delete_account_rejects_last_admin(
@@ -125,7 +125,7 @@ class TestDeleteAccountRoute:
 
         with app.test_client() as client:
             with client.session_transaction() as session:
-                session['_user_id'] = admin_user.id
+                session['_user_id'] = admin_user.get_id()
                 session['_fresh'] = True
 
             users_file = UsersFile(root=[admin_user])
@@ -141,7 +141,7 @@ class TestDeleteAccountRoute:
             assert admin_user.id in users_file
 
             with client.session_transaction() as session:
-                assert session.get('_user_id') == admin_user.id
+                assert session.get('_user_id') == admin_user.get_id()
 
     @patch('web_app.account_api.get_all_data_interfaces')
     @patch('web_app.account_api.DataInterface')

@@ -1,8 +1,27 @@
-// HTML escaping for safe DOM insertion
-function escapeHtml(str) {
-    var d = document.createElement('div');
-    d.appendChild(document.createTextNode(str));
-    return d.innerHTML;
+/**
+ * Load a page (or submit a mutation that answers with one) and swap in its main
+ * content, modals and flash messages, keeping open accordions open.
+ */
+async function refreshPageContent(url, options = {}, onSwapped = () => {}) {
+    const expandedIds = [...document.querySelectorAll('#app-main-content .accordion-collapse.show')].map(el => el.id);
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error('The update could not be saved.');
+
+    const nextDocument = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const swaps = ['app-main-content', 'app-modals', 'app-flash-messages']
+        .map(id => [document.getElementById(id), nextDocument.getElementById(id)]);
+    if (swaps.some(([, next]) => !next)) throw new Error('The updated page could not be displayed.');
+
+    swaps.forEach(([current, next]) => current.replaceWith(next));
+    document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
+    document.body.classList.remove('modal-open');
+    document.body.style.removeProperty('padding-right');
+    document.body.style.removeProperty('overflow');
+    await onSwapped();
+    expandedIds.forEach(id => {
+        const collapse = document.getElementById(id);
+        if (collapse) bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
+    });
 }
 
 // CSRF protection — runs immediately to patch fetch/XHR before subpage scripts

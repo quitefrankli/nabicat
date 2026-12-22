@@ -120,6 +120,25 @@ class DataInterface(BaseDataInterface):
         return candidate.as_posix()
 
     @staticmethod
+    def _check_new_path(path: str) -> None:
+        """Bound a path about to be stored; reads and deletes accept any existing path."""
+        config = ConfigManager().file_store
+        if len(path) > config.path_max_chars:
+            raise ValueError(f'Path is too long (max {config.path_max_chars} characters)')
+        if path.count('/') >= config.path_max_depth:
+            raise ValueError(f'Too many nested folders (max {config.path_max_depth} levels)')
+
+    @staticmethod
+    def _check_entry_limit(user_metadata: UserMetadata) -> None:
+        limit = ConfigManager().file_store.user_max_entries
+        if len(user_metadata.files) + len(user_metadata.folders) > limit:
+            raise ValueError(f'Too many files and folders (max {limit})')
+
+    @staticmethod
+    def _is_within(path: str, root: str) -> bool:
+        return path == root or path.startswith(f'{root}/')
+
+    @staticmethod
     def _entry_path(entry: UserFileEntry) -> str:
         return entry.path or entry.original_name
 
@@ -206,26 +225,17 @@ class DataInterface(BaseDataInterface):
                 raise
         return _SpooledUpload(temp_path, blob_id, file_size, encrypted=buffer is not None)
 
-    def save_file(
-        self,
-        file_storage: FileStorage,
-        user: User,
-        relative_path: str | None = None,
-        metadata: Metadata | None = None,
-    ) -> int:
+    def save_file(self, file_storage: FileStorage, user: User, relative_path: str | None = None) -> int:
         """Save a file and return its blob ID."""
         upload = self._stream_upload(file_storage)
-
-        # Standalone call: the metadata read->mutate->save must be atomic across
-        # workers. Streaming above already happened outside the lock and the
-        # os.replace below is a fast rename, so the lock is held only briefly.
-        # When called from save_files (metadata passed in), the caller holds it.
-        if metadata is None:
+        try:
             with self.edit_metadata() as metadata:
-                result = self._save_file_metadata(file_storage, user, relative_path, upload, metadata)
+                blob_id = self._save_file_metadata(file_storage, user, relative_path, upload, metadata)
                 self._cleanup_unreferenced(metadata)
-            return result
-        return self._save_file_metadata(file_storage, user, relative_path, upload, metadata)
+            return blob_id
+        finally:
+            # Sweep the temp file if os.replace did not consume it.
+            upload.temp_path.unlink(missing_ok=True)
 
     def _save_file_metadata(self, file_storage, user, relative_path, upload: _SpooledUpload, metadata):
         blob_id = upload.blob_id
@@ -242,12 +252,15 @@ class DataInterface(BaseDataInterface):
         file_path = self._blob_path(blob_id)
         os.replace(upload.temp_path, file_path)
         file_path.chmod(ConfigManager().app_data_file_mode)
+        mime_type = file_storage.content_type or ''
+        if not 0 < len(mime_type) <= ConfigManager().file_store.mime_type_max_chars:
+            mime_type = 'application/octet-stream'
         metadata.files[blob_id] = FileMetadata(
             blob_id=blob_id,
-            original_name=file_storage.filename,
+            original_name=PurePosixPath(stored_path).name,
             size=upload.size,
             upload_date=datetime.now().isoformat(),
-            mime_type=file_storage.content_type or 'application/octet-stream',
+            mime_type=mime_type,
             encrypted=upload.encrypted,
         )
 
@@ -278,13 +291,18 @@ class DataInterface(BaseDataInterface):
         paths = [self._normalise_path(path) for _, path in uploads]
         if len(paths) != len(set(paths)):
             raise ValueError('Folder upload contains duplicate paths')
+        folders = [self._normalise_path(folder) for folder in folders]
+        for path in (*paths, *folders):
+            self._check_new_path(path)
 
         # Stream every upload to a temp file OUTSIDE the metadata lock (slow,
         # and can exceed the lock timeout). Then hold the lock only for the
         # fast validation + metadata mutation + renames.
-        streamed = [(self._stream_upload(file_storage), file_storage, path) for file_storage, path in uploads]
-        total_size = sum(upload.size for upload, _, _ in streamed)
+        streamed: list[tuple[_SpooledUpload, FileStorage, str]] = []
         try:
+            for file_storage, path in uploads:
+                streamed.append((self._stream_upload(file_storage), file_storage, path))
+            total_size = sum(upload.size for upload, _, _ in streamed)
             with self.edit_metadata() as metadata:
                 original_blob_ids = set(metadata.files)
                 self.validate_batch_quota(
@@ -297,7 +315,7 @@ class DataInterface(BaseDataInterface):
                     for path in paths
                     for parent in self._parent_folders(path)
                 }
-                required_folders.update(self._normalise_path(folder) for folder in folders)
+                required_folders.update(folders)
                 if required_folders & set(paths) or (required_folders & existing_paths) - set(paths):
                     raise ValueError('A file conflicts with a folder path')
                 if any(
@@ -306,13 +324,13 @@ class DataInterface(BaseDataInterface):
                 ):
                     raise ValueError('A folder conflicts with a file path')
                 for folder in folders:
-                    self._ensure_parent_folders(user_metadata, self._normalise_path(folder))
-                    normalised = self._normalise_path(folder)
-                    if normalised not in user_metadata.folders:
-                        user_metadata.folders.append(normalised)
+                    self._ensure_parent_folders(user_metadata, folder)
+                    if folder not in user_metadata.folders:
+                        user_metadata.folders.append(folder)
                 try:
                     for upload, file_storage, path in streamed:
                         self._save_file_metadata(file_storage, user, path, upload, metadata)
+                    self._check_entry_limit(user_metadata)
                     self._cleanup_unreferenced(metadata)
                 except Exception:
                     # Roll back files written to disk this call; edit_metadata
@@ -322,7 +340,7 @@ class DataInterface(BaseDataInterface):
                         self.atomic_delete(self.get_thumbnail_path(blob_id))
                     raise
         finally:
-            # Sweep temp files that os.replace did not consume because the batch failed.
+            # Sweep temp files that os.replace did not consume because a stream or the batch failed.
             for upload, _, _ in streamed:
                 upload.temp_path.unlink(missing_ok=True)
         return total_size
@@ -386,31 +404,6 @@ class DataInterface(BaseDataInterface):
             user_metadata.files.remove(entry)
             self._cleanup_unreferenced(metadata)
 
-    def delete_path(self, path: str, user: User) -> None:
-        """Delete one file or a folder and all of its contents."""
-        target_path = self._normalise_path(path)
-        with self.edit_metadata() as metadata:
-            user_metadata = metadata.users.get(user.id)
-
-            if not user_metadata:
-                raise FileNotFoundError('File not found')
-
-            is_folder = target_path in user_metadata.folders
-            removed = [
-                entry for entry in user_metadata.files
-                if self._entry_path(entry) == target_path or self._entry_path(entry).startswith(f'{target_path}/')
-            ]
-            if not removed and not is_folder:
-                raise FileNotFoundError('File not found')
-
-            user_metadata.files = [entry for entry in user_metadata.files if entry not in removed]
-            user_metadata.folders = [
-                folder for folder in user_metadata.folders
-                if folder != target_path and not folder.startswith(f'{target_path}/')
-            ]
-
-            self._cleanup_unreferenced(metadata)
-
     def delete_paths(self, paths: list[str], user: User) -> None:
         """Delete multiple files or folders in one metadata update."""
         target_paths = self._normalise_batch_paths(paths)
@@ -422,29 +415,24 @@ class DataInterface(BaseDataInterface):
             folder_paths = self._folder_paths(user_metadata)
             for target_path in target_paths:
                 exists = target_path in folder_paths or any(
-                    self._entry_path(entry) == target_path
-                    or self._entry_path(entry).startswith(f'{target_path}/')
-                    for entry in user_metadata.files
+                    self._entry_path(entry) == target_path for entry in user_metadata.files
                 )
                 if not exists:
                     raise FileNotFoundError('Selected items were not found')
 
             user_metadata.files = [
                 entry for entry in user_metadata.files
-                if not any(
-                    self._entry_path(entry) == target_path
-                    or self._entry_path(entry).startswith(f'{target_path}/')
-                    for target_path in target_paths
-                )
+                if not any(self._is_within(self._entry_path(entry), target) for target in target_paths)
             ]
             user_metadata.folders = [
                 folder for folder in user_metadata.folders
-                if not any(folder == target_path or folder.startswith(f'{target_path}/') for target_path in target_paths)
+                if not any(self._is_within(folder, target) for target in target_paths)
             ]
             self._cleanup_unreferenced(metadata)
 
     def create_folder(self, path: str, user: User) -> None:
         folder_path = self._normalise_path(path)
+        self._check_new_path(folder_path)
         with self.edit_metadata() as metadata:
             user_metadata = self._user_metadata(metadata, user)
             if any(self._entry_path(entry) == folder_path for entry in user_metadata.files):
@@ -452,6 +440,7 @@ class DataInterface(BaseDataInterface):
             self._ensure_parent_folders(user_metadata, folder_path)
             if folder_path not in user_metadata.folders:
                 user_metadata.folders.append(folder_path)
+            self._check_entry_limit(user_metadata)
 
     def list_directory(
         self, path: str, user: User, *, recent: bool = False
@@ -529,54 +518,20 @@ class DataInterface(BaseDataInterface):
         ):
             raise ValueError('Enter a file name without path separators or control characters')
         destination = str(PurePosixPath(source_path).with_name(name))
+        self._check_new_path(destination)
         with self.edit_metadata() as metadata:
             user_metadata = self._user_metadata(metadata, user)
-            if not any(self._entry_path(entry) == source_path for entry in user_metadata.files):
+            entries = {self._entry_path(entry): entry for entry in user_metadata.files}
+            if source_path not in entries:
                 raise FileNotFoundError('File not found')
             if destination == source_path:
                 return
-            if destination in self._folder_paths(user_metadata):
+            if destination in entries or destination in self._folder_paths(user_metadata):
                 raise ValueError('Destination already exists')
-            self._move_path_locked(metadata, source_path, destination, user)
-
-    def move_path(self, source: str, destination: str, user: User) -> None:
-        source_path = self._normalise_path(source)
-        destination_path = self._normalise_path(destination)
-        if destination_path == source_path or destination_path.startswith(f'{source_path}/'):
-            raise ValueError('Invalid destination')
-        with self.edit_metadata() as metadata:
-            self._move_path_locked(metadata, source_path, destination_path, user)
-
-    def _move_path_locked(self, metadata: Metadata, source_path: str, destination_path: str, user: User) -> None:
-        user_metadata = self._user_metadata(metadata, user)
-        source_files = [entry for entry in user_metadata.files if self._entry_path(entry) == source_path]
-        is_folder = source_path in user_metadata.folders or any(
-            self._entry_path(entry).startswith(f'{source_path}/') for entry in user_metadata.files
-        )
-        if not source_files and not is_folder:
-            raise FileNotFoundError('File not found')
-        affected_paths = {
-            self._entry_path(entry) for entry in user_metadata.files
-            if self._entry_path(entry) == source_path or self._entry_path(entry).startswith(f'{source_path}/')
-        }
-        destinations = {
-            destination_path + entry_path[len(source_path):]
-            for entry_path in affected_paths
-        }
-        if any(self._entry_path(entry) in destinations for entry in user_metadata.files if self._entry_path(entry) not in affected_paths):
-            raise ValueError('Destination already exists')
-        for entry in user_metadata.files:
-            current = self._entry_path(entry)
-            if current in affected_paths:
-                entry.path = destination_path + current[len(source_path):]
-                entry.original_name = PurePosixPath(entry.path).name
-        old_folders = list(user_metadata.folders)
-        user_metadata.folders = [folder for folder in user_metadata.folders if not (folder == source_path or folder.startswith(f'{source_path}/'))]
-        for folder in old_folders:
-            if folder == source_path or folder.startswith(f'{source_path}/'):
-                user_metadata.folders.append(destination_path + folder[len(source_path):])
-        self._ensure_parent_folders(user_metadata, destination_path)
-        user_metadata.folders = list(dict.fromkeys(user_metadata.folders))
+            entry = entries[source_path]
+            entry.path = destination
+            entry.original_name = PurePosixPath(destination).name
+            self._ensure_parent_folders(user_metadata, destination)
 
     def move_paths(self, paths: list[str], destination: str, user: User) -> None:
         """Move multiple files or folders into one destination folder atomically."""
@@ -592,26 +547,14 @@ class DataInterface(BaseDataInterface):
 
         file_paths = {self._entry_path(entry) for entry in user_metadata.files}
         folder_paths = self._folder_paths(user_metadata)
-        source_is_folder = {}
         for source_path in source_paths:
-            has_files = any(
-                file_path == source_path or file_path.startswith(f'{source_path}/')
-                for file_path in file_paths
-            )
-            source_is_folder[source_path] = source_path in folder_paths or any(
-                file_path.startswith(f'{source_path}/') for file_path in file_paths
-            )
-            if not has_files and not source_is_folder[source_path]:
+            # folder_paths includes the parents of every file.
+            if source_path not in file_paths and source_path not in folder_paths:
                 raise FileNotFoundError('Selected items were not found')
-            if source_is_folder[source_path] and (
-                destination_path == source_path or destination_path.startswith(f'{source_path}/')
-            ):
+            if source_path in folder_paths and self._is_within(destination_path, source_path):
                 raise ValueError('Invalid destination')
 
-        if destination_path and (
-            destination_path in file_paths
-            or any(destination_path.startswith(f'{file_path}/') for file_path in file_paths)
-        ):
+        if any(self._is_within(destination_path, file_path) for file_path in file_paths):
             raise ValueError('Destination must be a folder')
 
         destinations = {
@@ -628,18 +571,19 @@ class DataInterface(BaseDataInterface):
 
         affected_files = {
             file_path for file_path in file_paths
-            if any(file_path == source_path or file_path.startswith(f'{source_path}/') for source_path in source_paths)
+            if any(self._is_within(file_path, source_path) for source_path in source_paths)
         }
         affected_folders = {
             folder_path for folder_path in folder_paths
-            if any(folder_path == source_path or folder_path.startswith(f'{source_path}/') for source_path in source_paths)
+            if any(self._is_within(folder_path, source_path) for source_path in source_paths)
         }
         unaffected_paths = (file_paths | folder_paths) - affected_files - affected_folders
         projected_paths = set()
         for source_path, target_path in destinations.items():
             for file_path in affected_files | affected_folders:
-                if file_path == source_path or file_path.startswith(f'{source_path}/'):
+                if self._is_within(file_path, source_path):
                     projected_path = target_path + file_path[len(source_path):]
+                    self._check_new_path(projected_path)
                     if projected_path in unaffected_paths or projected_path in projected_paths:
                         raise ValueError('Destination already exists')
                     projected_paths.add(projected_path)
@@ -647,22 +591,23 @@ class DataInterface(BaseDataInterface):
         for entry in user_metadata.files:
             current_path = self._entry_path(entry)
             for source_path, target_path in destinations.items():
-                if current_path == source_path or current_path.startswith(f'{source_path}/'):
+                if self._is_within(current_path, source_path):
                     entry.path = target_path + current_path[len(source_path):]
                     entry.original_name = PurePosixPath(entry.path).name
                     break
 
         updated_folders = [folder for folder in user_metadata.folders if folder not in affected_folders]
         updated_folders.extend(
-            destinations[source_path] + folder_path[len(source_path):]
+            target_path + folder_path[len(source_path):]
             for source_path, target_path in destinations.items()
             for folder_path in affected_folders
-            if folder_path == source_path or folder_path.startswith(f'{source_path}/')
+            if self._is_within(folder_path, source_path)
         )
         if destination_path:
             updated_folders.append(destination_path)
         user_metadata.folders = list(dict.fromkeys(updated_folders))
         self._ensure_parent_folders(user_metadata, destination_path)
+        self._check_entry_limit(user_metadata)
 
     def list_files(self, user: User) -> List[str]:
         """Get list of filenames for a user."""
@@ -717,6 +662,11 @@ class DataInterface(BaseDataInterface):
 
         return total_size
 
+    @staticmethod
+    def quota_bytes(user: User) -> int:
+        config = ConfigManager().file_store
+        return config.admin_quota_bytes if user.has_elevated_access() else config.non_admin_quota_bytes
+
     def validate_batch_quota(
         self, paths: list[str], incoming_size: int, user: User,
         *, metadata: Metadata | None = None,
@@ -733,11 +683,7 @@ class DataInterface(BaseDataInterface):
                     current_size += file_meta.size
                     if self._entry_path(entry) in replacing:
                         replaced_size += file_meta.size
-        max_storage = (
-            ConfigManager().file_store.admin_quota_bytes
-            if user.has_elevated_access()
-            else ConfigManager().file_store.non_admin_quota_bytes
-        )
+        max_storage = self.quota_bytes(user)
         final_size = current_size - replaced_size + incoming_size
         if final_size > max_storage:
             raise ValueError(f'Upload exceeds the {format_file_size(max_storage)} storage limit')
@@ -756,28 +702,40 @@ class DataInterface(BaseDataInterface):
             return None  # from before thumbnails were encrypted; regenerate it
         return encryption_client.decrypt(self.store_label(path), data)
 
-    def create_thumbnail(self, file: FileMetadata, max_size: tuple = (300, 300)) -> Optional[bytes]:
+    @staticmethod
+    def _thumbnail_formats() -> list[str]:
+        """The allowed formats this Pillow can open; HEIF depends on an optional plugin."""
+        Image.init()
+        return [name for name in ConfigManager().file_store.thumbnail_formats if name in Image.OPEN]
+
+    def create_thumbnail(self, file: FileMetadata) -> Optional[bytes]:
         """Create and store a sealed thumbnail for an image file, returning its JPEG bytes."""
         if not self._blob_path(file.blob_id).exists():
             return None
 
+        config = ConfigManager().file_store
+        max_size = (config.thumbnail_max_px, config.thumbnail_max_px)
         # Outside the try: a locked server or a tampered file must not read as "not an image".
         with self.open_blob(file) as source:
             try:
-                with Image.open(source) as img:
-                    # Convert RGBA to RGB if necessary
-                    if img.mode in ('RGBA', 'LA', 'P'):
-                        background = Image.new('RGB', img.size, (255, 255, 255))
-                        if img.mode == 'P':
-                            img = img.convert('RGBA')
-                        background.paste(img, mask=img.split()[-1] if img.mode in ('RGBA', 'LA') else None)
-                        img = background
-                    elif img.mode != 'RGB':
-                        img = img.convert('RGB')
-
-                    img.thumbnail(max_size, Image.Resampling.LANCZOS)
+                with Image.open(source, formats=self._thumbnail_formats()) as img:
+                    # JPEGs can be decoded at a reduced size, so this comes before the check.
+                    img.draft('RGB', max_size)
+                    if img.width * img.height > config.thumbnail_max_image_pixels:
+                        log_event(
+                            "file_store", "file_store.thumbnail_rejected",
+                            level=logging.WARNING, blob_id=file.blob_id, reason="too_many_pixels",
+                        )
+                        return None
+                    mode = 'RGBA' if img.mode in ('RGBA', 'LA', 'P') else 'RGB'
+                    thumbnail_image = img if img.mode == mode else img.convert(mode)
+                    thumbnail_image.thumbnail(max_size, Image.Resampling.LANCZOS)
+                    if mode == 'RGBA':
+                        background = Image.new('RGB', thumbnail_image.size, (255, 255, 255))
+                        background.paste(thumbnail_image, mask=thumbnail_image.getchannel('A'))
+                        thumbnail_image = background
                     output = io.BytesIO()
-                    img.save(output, 'JPEG', quality=85, optimize=True)
+                    thumbnail_image.save(output, 'JPEG', quality=config.thumbnail_jpeg_quality, optimize=True)
             except Exception as e:
                 log_event(
                     "file_store", "file_store.thumbnail_create_failed",
@@ -872,18 +830,5 @@ class DataInterface(BaseDataInterface):
 
     def delete_user_data(self, user: User) -> None:
         with self.edit_metadata() as metadata:
-            user_metadata = metadata.users.pop(user.id, None)
-            if user_metadata is None:
-                return
-
-            user_blob_ids = {user_file.blob_id for user_file in user_metadata.files}
-            referenced_blob_ids = {
-                user_file.blob_id
-                for other_user_metadata in metadata.users.values()
-                for user_file in other_user_metadata.files
-            }
-
-            for blob_id in user_blob_ids - referenced_blob_ids:
-                self.atomic_delete(self._blob_path(blob_id))
-                self.atomic_delete(self.get_thumbnail_path(blob_id))
-                metadata.files.pop(blob_id, None)
+            if metadata.users.pop(user.id, None) is not None:
+                self._cleanup_unreferenced(metadata)

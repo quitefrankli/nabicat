@@ -12,7 +12,6 @@ from web_app.users import User
 from web_app.errors import APIError
 from web_app.auth import (
     parse_request,
-    get_ip,
     from_req,
 )
 
@@ -35,25 +34,6 @@ class TestHelpers:
 
         assert first_values['v'] == 'fresh-build'
         assert second_values['v'] == 'fresh-build'
-
-    def test_get_ip_from_x_forwarded_for(self, app_context):
-        """Test get_ip with X-Forwarded-For header"""
-        with app_context.test_request_context(headers={'X-Forwarded-For': '192.168.1.1'}):
-            ip = get_ip()
-            assert ip == '192.168.1.1'
-
-    def test_get_ip_from_remote_addr(self, app_context):
-        """Test get_ip with remote_addr"""
-        with app_context.test_request_context(environ_base={'REMOTE_ADDR': '127.0.0.1'}):
-            ip = get_ip()
-            assert ip == '127.0.0.1'
-
-    def test_get_ip_multiple_forwarded_addresses(self, app_context):
-        """Test get_ip with multiple X-Forwarded-For addresses"""
-        with app_context.test_request_context(headers={'X-Forwarded-For': '192.168.1.1, 192.168.1.2'}):
-            ip = get_ip()
-            # When multiple IPs are provided, the first is returned with full string
-            assert '192.168.1.1' in ip
 
     def test_from_req_from_form(self, app_context):
         """Test from_req with form data"""
@@ -108,7 +88,7 @@ class TestAppLauncher:
         admin = User(username="admin", password="pw", folder="admin", is_admin=True)
         auth_loader(admin)
         with client.session_transaction() as session:
-            session["_user_id"] = admin.id
+            session["_user_id"] = admin.get_id()
 
         launcher = client.get("/apps")
         assert launcher.status_code == 200
@@ -159,9 +139,9 @@ class TestAppLauncher:
 
 class TestUserModel:
     def test_elevated_round_trip_and_helper(self):
-        """Elevated flag persists through to_dict/from_dict and admin satisfies has_elevated_access."""
+        """Elevated flag persists through serialization and admin satisfies has_elevated_access."""
         elevated = User(username='eve', password='pw', folder='eve', is_admin=False, is_elevated=True)
-        restored = User.from_dict(elevated.to_dict())
+        restored = User.model_validate(elevated.model_dump())
         assert restored.is_elevated is True
         assert restored.is_admin is False
         assert restored.has_elevated_access() is True
@@ -172,7 +152,7 @@ class TestUserModel:
         plain = User(username='bob', password='pw', folder='bob')
         assert plain.has_elevated_access() is False
 
-        legacy = User.from_dict({'username': 'old', 'password': 'pw', 'folder': 'old'})
+        legacy = User.model_validate({'username': 'old', 'password': 'pw', 'folder': 'old'})
         assert legacy.is_elevated is False
         assert legacy.has_elevated_access() is False
 

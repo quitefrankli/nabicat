@@ -13,6 +13,7 @@ from web_app.tubio.data_interface import DataInterface, Playlist
 from web_app.tubio.routes.playlists import (
     get_cached_yt_vid_ids,
     get_playlists_data,
+    library_html,
 )
 from web_app.tubio.routes.temporary import (
     favourite_temporary_track,
@@ -81,10 +82,7 @@ def search():
             f"{config.search_prefix}{query}",
             get_cached_yt_vid_ids(user),
             page=page,
-            direct_max_duration=(
-                config.admin_direct_video_max_length if user.is_admin
-                else config.direct_video_max_length
-            ),
+            direct_max_duration=config.direct_video_limit(user.is_admin),
         )
     except VideoTooLongError as error:
         max_minutes = int(error.max_duration.total_seconds() // 60)
@@ -227,10 +225,7 @@ def favourite_search_track(crc: int):
         'success': True,
         'crc': crc,
         'playlist': _search_payload(playlist, data=data),
-        'library_html': render_template(
-            'playlists.html',
-            playlists=get_playlists_data(cur_user(), data=data),
-        ),
+        'library_html': library_html(data),
     }
 
 

@@ -525,11 +525,9 @@ body {
 }
 
 /* ============================================================
-   Header control buttons (shuffle / loop / play-all / delete)
+   Header control buttons (play-all / upload / delete)
    ============================================================ */
 .btn-play-all,
-.btn-shuffle-toggle,
-.btn-loop-toggle,
 .btn-playlist-upload,
 .btn-playlist-delete {
   min-width: 36px;
@@ -544,22 +542,11 @@ body {
 }
 
 .btn-play-all:hover,
-.btn-shuffle-toggle:hover,
-.btn-loop-toggle:hover,
 .btn-playlist-upload:hover,
 .btn-playlist-delete:hover {
   transform: scale(1.05);
   box-shadow: 0 6px 20px rgba(233, 196, 106, 0.5);
   color: black;
-}
-
-.btn-shuffle-toggle.btn-shuffle-active {
-  color: black;
-}
-
-.btn-loop-toggle small {
-  font-size: 0.7em;
-  margin-left: 2px;
 }
 
 /* ============================================================
@@ -819,25 +806,6 @@ audio::-webkit-media-controls-panel {
 /* ============================================================
    Search tab styling
    ============================================================ */
-.nav-tabs .nav-link {
-  border: none;
-  color: var(--hw-text-secondary, #5A6B5A);
-  font-weight: 500;
-  padding: 0.75rem 1.5rem;
-  border-radius: 9999px;
-  transition: all 0.2s ease;
-}
-
-.nav-tabs .nav-link:hover {
-  background: rgba(135, 168, 120, 0.1);
-  color: var(--hw-sage-dark, #6B8E5A);
-}
-
-.nav-tabs .nav-link.active {
-  background: linear-gradient(135deg, var(--hw-sage, #87A878) 0%, var(--hw-sage-light, #A8C686) 100%);
-  color: white;
-}
-
 /* Empty playlist state */
 .empty-playlist {
   text-align: center;

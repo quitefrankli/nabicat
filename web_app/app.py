@@ -49,56 +49,54 @@ def _request_body_limit(request: Request) -> int:
     config = ConfigManager()
     if request.method != "POST":
         return config.request_max_bytes
-    if request.path.startswith(config.loft.request_path_prefix):
+    # These check an admin token before reading the body, so there is no session user.
+    if request.endpoint == "loft.upload_post":
+        return config.loft.gallery_request_max_bytes
+    if request.endpoint == "api_api.api_push":
+        return config.file_store.admin_quota_bytes + config.request_max_bytes
+    # CSRF protection reads the form before the login check runs, so anonymous
+    # requests to the upload pages must be capped here.
+    user = flask_login.current_user
+    if not user.is_authenticated:
+        return config.request_max_bytes
+    if request.endpoint in config.loft.gallery_upload_endpoints:
         return config.loft.gallery_request_max_bytes
     # Upload caps leave room for multipart or gzip framing; the quota check
     # itself runs on the stored size once the upload is read.
     if request.endpoint == "file_store.upload_file":
-        user = flask_login.current_user
         quota = (
             config.file_store.admin_quota_bytes
-            if user.is_authenticated and user.has_elevated_access()
+            if user.has_elevated_access()
             else config.file_store.non_admin_quota_bytes
         )
         return quota + config.request_max_bytes
-    if request.endpoint == "api_api.api_push":
-        # Admin-only, and authenticated by token, so there is no session user here.
-        return config.file_store.admin_quota_bytes + config.request_max_bytes
     if request.endpoint == "tubio.upload_audio":
         return config.tubio.upload_max_bytes
     return config.request_max_bytes
 
 
-def _load_static_version() -> str:
-    """Use the deployed commit as the asset cache key, even between tags."""
-    repo_root = Path(__file__).resolve().parent.parent
+def _git(*args: str) -> str:
+    """Return the output of a git command in the checkout, or "" if it fails."""
     try:
-        commit_hash = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"],
-            cwd=repo_root,
-            stderr=subprocess.DEVNULL,
-            timeout=ConfigManager().git_command_timeout_s,
-        ).decode().strip()
-    except Exception:
-        return str(int(time.time()))
-    return commit_hash or str(int(time.time()))
-
-
-def _load_build_version() -> tuple[str, bool]:
-    """Display the nearest reachable tag, falling back to the commit SHA."""
-    commit_hash = _load_static_version()
-
-    try:
-        tag = subprocess.check_output(
-            ["git", "describe", "--tags", "--abbrev=0", "HEAD"],
+        return subprocess.check_output(
+            ["git", *args],
             cwd=Path(__file__).resolve().parent.parent,
             stderr=subprocess.DEVNULL,
             timeout=ConfigManager().git_command_timeout_s,
         ).decode().strip()
     except Exception:
-        tag = ""
+        return ""
 
-    return (tag, True) if tag else (commit_hash, False)
+
+def _load_static_version() -> str:
+    """Use the deployed commit as the asset cache key, even between tags."""
+    return _git("rev-parse", "HEAD") or str(int(time.time()))
+
+
+def _load_build_version() -> tuple[str, bool]:
+    """Display the nearest reachable tag, falling back to the commit SHA."""
+    tag = _git("describe", "--tags", "--abbrev=0", "HEAD")
+    return (tag, True) if tag else (_load_static_version(), False)
 
 
 BUILD_VERSION, BUILD_VERSION_IS_TAG = _load_build_version()
@@ -119,7 +117,7 @@ def create_app(config=None) -> Flask:
     application = Flask(__name__)
     application.request_class = NabicatRequest
     application.wsgi_app = SetCookieNoStoreMiddleware(
-        ProxyFix(application.wsgi_app, x_for=1, x_proto=1, x_host=1)
+        ProxyFix(application.wsgi_app, x_for=1, x_proto=1)
     )
     cfg = ConfigManager()
     application.config.update(

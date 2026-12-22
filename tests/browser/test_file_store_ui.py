@@ -28,6 +28,7 @@ def file_store_page(page):
         files = [dict(file, name=f"{index}-{name}", path=f"{index}-{name}", blob_id=version) for index in range(count)]
         html = env.get_template("file_store_index.html").render(
             mode=mode, current_path="", storage_info=None,
+            preview_kind=lambda name: "image",
             thumbnail_config=config, image_cache_name="nabicat-cache-v2", image_cache_scope=scope,
             directory=dict(folders=[], files=files, items=files),
         )

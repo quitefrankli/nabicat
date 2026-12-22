@@ -345,9 +345,6 @@ class GalleryVideoProcessor:
             return None
         return parsed if math.isfinite(parsed) and parsed > 0 else None
 
-    def _probe_video_duration(self, src: Path, display_name: str) -> float | None:
-        return self._probe_video_info(src, display_name).duration
-
     def _validate_video(self, src: Path, display_name: str) -> VideoInfo:
         cfg = ConfigManager()
         info = self._probe_video_info(src, display_name)

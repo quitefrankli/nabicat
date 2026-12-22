@@ -1,5 +1,7 @@
 """Tests for security fixes: path traversal, CSRF, ProxyFix, log redaction"""
 
+import io
+import json
 from unittest.mock import patch
 
 import pytest
@@ -33,12 +35,12 @@ class TestCSRFProtection:
         """A cross-site link or image can only send a GET, and a forged POST lacks the token."""
         user = auth_loader(User.create(username='victim', password='pass', folder='vf'))
         with csrf_client.session_transaction() as sess:
-            sess['_user_id'] = user.id
+            sess['_user_id'] = user.get_id()
 
         assert csrf_client.get(url).status_code == 405
         assert csrf_client.post(url).status_code == 400
         with csrf_client.session_transaction() as sess:
-            assert sess['_user_id'] == user.id
+            assert sess['_user_id'] == user.get_id()
 
 
 class TestFormUsernameGrantsNoAccess:
@@ -106,7 +108,7 @@ class TestAPIAdminOnly:
 
         mock_di.return_value.load_users.return_value = UsersFile(root=[non_admin])
         with client.application.app_context():
-            token = issue_api_token('user')
+            token = issue_api_token(non_admin)
         response = client.post('/api/push', data=b'test', query_string={'name': 'test.txt'}, headers={
             'Authorization': f'Bearer {token}', 'Content-Type': 'application/octet-stream',
         })
@@ -171,18 +173,67 @@ class TestResponseHardening:
         assert response.status_code == 413
 
     def test_upload_route_accepts_more_than_the_default_cap(self, client, auth_loader, unlocked_keyholder):
-        import io
         from web_app.config import ConfigManager
 
         user = auth_loader(User.create(username='uploader', password='pass', folder='uf'))
         with client.session_transaction() as sess:
-            sess['_user_id'] = user.id
+            sess['_user_id'] = user.get_id()
         padding = io.BytesIO(b'x' * (ConfigManager().request_max_bytes + 1))
 
         response = client.post('/tubio/upload', data={'other': (padding, 'pad.bin')})
 
         # The body was read and the route ran: it rejects the missing audio file.
         assert response.status_code == 302
+
+
+    @pytest.mark.parametrize('url', ['/loft/new', '/loft/cats/tabby/edit', '/tubio/upload', '/file_store/upload'])
+    def test_anonymous_upload_is_refused_before_the_body_is_read(self, app, url):
+        """CSRF protection parses the form before the login check runs."""
+        from web_app.config import ConfigManager
+
+        app.config['WTF_CSRF_ENABLED'] = True
+        stream = io.BytesIO(b'x' * (ConfigManager().request_max_bytes + 1))
+        response = app.test_client().post(url, input_stream=stream, headers={
+            'Content-Type': 'multipart/form-data; boundary=x',
+        })
+        assert response.status_code == 413
+        assert stream.tell() == 0
+
+
+class TestReregisteredUsername:
+    def test_old_logins_do_not_open_the_new_account(self, app, unlocked_keyholder):
+        credentials = {'username': 'alice', 'password': 'first'}
+        first = app.test_client()
+        first.post('/account/register', data=credentials)
+        token = first.post('/api/token', json=credentials).get_json()['access_token']
+        assert first.get('/metrics/').status_code == 200
+        kept = [first.get_cookie(name) for name in ('session', 'remember_token')]
+        first.post('/account/delete', data={'password': 'first'})
+        assert app.test_client().post(
+            '/account/register', data={'username': 'alice', 'password': 'second'},
+        ).location.endswith('/apps')
+
+        for cookie in kept:
+            stale = app.test_client()
+            stale.set_cookie(cookie.key, cookie.value)
+            assert '/account/login' in stale.get('/metrics/').location
+        # A live token of a non-admin would get 403.
+        response = app.test_client().post('/api/list', json={}, headers={'Authorization': f'Bearer {token}'})
+        assert response.status_code == 401
+
+
+def test_malformed_webhook_credentials_are_rejected(client):
+    response = client.post('/api/update', json={'ref': 'refs/heads/main'}, headers={
+        'X-GitHub-Event': 'push', 'Authorization': 'Basic /w==',
+    })
+    assert response.status_code == 400
+
+
+def test_forwarded_header_cannot_forge_the_logged_ip(client, caplog):
+    caplog.set_level('INFO')
+    client.get('/apps', headers={'X-Forwarded-For': '6.6.6.6, 9.9.9.9'})
+    started = [json.loads(r.getMessage()) for r in caplog.records if '"request.started"' in r.getMessage()]
+    assert [event['ip'] for event in started] == ['9.9.9.9']
 
 
 class TestRateLimits:
@@ -199,7 +250,7 @@ class TestRateLimits:
     def _logged_in(app, user):
         client = app.test_client()
         with client.session_transaction() as sess:
-            sess['_user_id'] = user.id
+            sess['_user_id'] = user.get_id()
         return client
 
     @pytest.fixture
@@ -207,7 +258,7 @@ class TestRateLimits:
         from web_app.auth import login_manager
 
         users = {name: User.create(username=name, password='pass', folder=f'{name}-f') for name in ('alice', 'bob')}
-        monkeypatch.setattr(login_manager, '_user_callback', users.get)
+        monkeypatch.setattr(login_manager, '_user_callback', {user.get_id(): user for user in users.values()}.get)
         return users
 
     def test_quick_reloads_of_a_page_are_not_limited(self, limited_app, users):

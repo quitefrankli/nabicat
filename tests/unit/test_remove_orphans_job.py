@@ -23,7 +23,7 @@ def test_remove_orphans_dry_runs_applies_and_skips_locked_stores(client, keyhold
     with DataInterface().edit_users() as users:
         users.root = [User.create(username="admin", password="pass", folder="admin", is_admin=True)]
     with client.application.app_context():
-        token = issue_api_token("admin")
+        token = issue_api_token(DataInterface().load_users()["admin"])
 
     def run(**payload):
         response = client.post("/api/maintenance", json={"job": "remove-orphans", **payload},

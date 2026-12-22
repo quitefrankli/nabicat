@@ -29,7 +29,7 @@ def logged_in_user(app, regular_user, auth_loader):
     auth_loader(regular_user)
     with app.test_client() as client:
         with client.session_transaction() as session:
-            session['_user_id'] = regular_user.id
+            session['_user_id'] = regular_user.get_id()
             session['_fresh'] = True
         yield client
 

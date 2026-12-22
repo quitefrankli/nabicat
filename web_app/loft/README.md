@@ -10,7 +10,7 @@ Posts live at:
 
 Every post has an entry in the shared `loft/meta.json` with `type` (`gallery` or `raw`), `owner`, `visibility`, `title`, `date`, and for raw posts an optional `cover`.
 
-- Raw posts: the uploaded `index.html` and assets in the post directory; the cover thumbnail is written to `thumbs/cover.<ext>.webp`.
+- Raw posts: the uploaded `index.html` and assets in the post directory, unpacked in `loft/.raw-post-staging/` and moved into place as a whole; the cover thumbnail is written to `thumbs/cover.<ext>.webp`.
 - Gallery posts: description and ordered media `items` in the post's `template-data` entry; display-size WebP images and MP4 videos in the post directory; thumbnails at `thumbs/<filename>.webp`, recorded as the item's `thumb`.
 - Quota and size limits are on `LoftConfig`.
 - Metadata writes use `DataInterface.edit_meta`.

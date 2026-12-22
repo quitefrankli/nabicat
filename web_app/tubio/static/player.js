@@ -702,7 +702,7 @@
             document.getElementById('surprise-playlist')?.dataset.cachePollIntervalMs,
             10,
         );
-        return Number.isFinite(value) && value > 0 ? value : 750;
+        return Number.isFinite(value) && value > 0 ? value : 3000;
     }
 
     function normalizeSurprise(payload, source) {

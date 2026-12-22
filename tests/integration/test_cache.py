@@ -50,7 +50,6 @@ class TestCacheFiles:
 
         content = cm_path.read_text()
         assert 'CacheManager' in content
-        assert 'downloadWithCache' in content
         assert 'serviceWorker' in content
         assert "updateViaCache: 'none'" in content
 
@@ -103,7 +102,7 @@ class TestCacheHeaders:
             mock_di.open_blob.return_value = io.BytesIO(b"test content")
 
             with client.session_transaction() as sess:
-                sess['_user_id'] = auth_mock.id
+                sess['_user_id'] = auth_mock.get_id()
 
             response = client.get('/file_store/download/test.txt')
 
@@ -131,7 +130,7 @@ class TestCacheHeaders:
             mock_di.get_thumbnail_for_file.return_value = (12345, test_thumb.getvalue())
 
             with client.session_transaction() as sess:
-                sess['_user_id'] = auth_mock.id
+                sess['_user_id'] = auth_mock.get_id()
 
             response = client.get('/file_store/thumbnail/test.jpg')
 
@@ -145,7 +144,7 @@ class TestCacheHeaders:
 
     def test_authenticated_json_is_private(self, client, auth_mock):
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         with patch('web_app.file_store.DataInterface') as mock_di_class:
             mock_di_class.return_value.list_files.return_value = []
@@ -198,7 +197,7 @@ class TestTubioCacheHeaders:
             mock_di.get_thumbnail_path.return_value = test_thumb
 
             with client.session_transaction() as sess:
-                sess['_user_id'] = auth_mock.id
+                sess['_user_id'] = auth_mock.get_id()
 
             response = client.get('/tubio/thumbnail/12345')
 

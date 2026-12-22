@@ -23,11 +23,12 @@ def _signing_key() -> bytes:
     return hmac.digest(secret, ConfigManager().api_jwt_key_context, "sha256")
 
 
-def issue_api_token(username: str) -> str:
+def issue_api_token(user: User) -> str:
     config = ConfigManager()
     issued_at = int(datetime.now(timezone.utc).timestamp())
     return jwt.encode({
-        "sub": username,
+        "sub": user.id,
+        "account": user.folder,
         "iat": issued_at,
         "exp": issued_at + config.api_jwt_lifetime_s,
         "iss": config.api_jwt_issuer,
@@ -44,7 +45,7 @@ def authenticate_api_token(authorization: str, *, require_admin: bool) -> User:
         claims = jwt.decode(
             token, _signing_key(), algorithms=[config.api_jwt_algorithm],
             issuer=config.api_jwt_issuer, audience=config.api_jwt_audience,
-            options={"require": ["sub", "iat", "exp", "iss", "aud"]},
+            options={"require": ["sub", "iat", "exp", "iss", "aud", "account"]},
         )
     except jwt.InvalidTokenError as error:
         log_event("api", "api.token_rejected", level=logging.WARNING,
@@ -52,7 +53,8 @@ def authenticate_api_token(authorization: str, *, require_admin: bool) -> User:
                   exc_info=True)
         raise AuthenticationError("Invalid or expired token. Please log in again.", status=401) from None
     user = DataInterface().load_users().get(claims["sub"])
-    if user is None:
+    # A username can be registered again after deletion; the folder names the account.
+    if user is None or user.folder != claims["account"]:
         raise AuthenticationError("Invalid or expired token. Please log in again.", status=401)
     g.request_user = user.id
     if require_admin and not user.is_admin:

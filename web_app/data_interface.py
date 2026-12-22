@@ -391,10 +391,9 @@ class DataInterface:
         timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
         new_backup = self.backups_directory / timestamp
         self.ensure_private_directory(new_backup)
-        self._prune_backups()
         return new_backup
 
-    def _prune_backups(self) -> None:
+    def prune_backups(self) -> None:
         max_count = ConfigManager().backup_max_count
         backups = sorted(p for p in self.backups_directory.iterdir() if p.is_dir())
         for old in backups[:-max_count]:

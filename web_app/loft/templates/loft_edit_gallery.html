@@ -18,7 +18,7 @@
             <label class="loft-label">Title</label>
             <input type="text" name="title" class="loft-input"
                    value="{{ gallery.title or meta.title }}"
-                   required maxlength="120">
+                   required maxlength="{{ loft_config.title_max_chars }}">
         </div>
 
         <div class="loft-field">

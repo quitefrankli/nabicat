@@ -3,16 +3,6 @@
  * Can be used on any page to display and manage cache
  */
 
-function formatFileSize(bytes) {
-    const units = ['B', 'KB', 'MB', 'GB'];
-    let i = 0;
-    while (bytes >= 1024 && i < units.length - 1) {
-        bytes /= 1024;
-        i++;
-    }
-    return bytes.toFixed(1) + ' ' + units[i];
-}
-
 async function updateCacheInfo() {
     const cacheCard = document.getElementById('cacheInfoCard');
     if (!cacheCard || !window.cacheManager) return;
@@ -23,7 +13,7 @@ async function updateCacheInfo() {
 
         cacheCard.style.display = 'block';
         document.getElementById('cacheUsageText').textContent =
-            `${formatFileSize(info.usage)} / ${formatFileSize(info.maxSize)}`;
+            `${CacheManager.formatSize(info.usage)} / ${CacheManager.formatSize(info.maxSize)}`;
     } catch (error) {
         console.error('Failed to get cache info:', error);
     }

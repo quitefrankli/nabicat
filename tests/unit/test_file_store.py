@@ -66,7 +66,7 @@ def test_rename_route_updates_listing_and_download(client, auth_mock, data_inter
         relative_path='reports/taken.csv',
     )
     with client.session_transaction() as session:
-        session['_user_id'] = auth_mock.id
+        session['_user_id'] = auth_mock.get_id()
     caplog.set_level(logging.INFO)
     with patch('web_app.file_store.DataInterface', return_value=data_interface):
         response = client.post('/file_store/rename', data={
@@ -96,7 +96,7 @@ def test_list_previews_and_inline_content(client, auth_mock, data_interface, fil
 
     data_interface.save_file(FileStorage(io.BytesIO(content), filename), auth_mock, relative_path=filename)
     with client.session_transaction() as session:
-        session['_user_id'] = auth_mock.id
+        session['_user_id'] = auth_mock.get_id()
     parent = filename.rpartition('/')[0]
     with patch('web_app.file_store.DataInterface', return_value=data_interface):
         listing = BeautifulSoup(client.get('/file_store/', query_string={'path': parent}).text, 'html.parser')
@@ -132,7 +132,7 @@ def test_preview_limits_allowlist_and_user_isolation(client, auth_mock, data_int
     with patch('web_app.file_store.DataInterface', return_value=data_interface):
         assert client.get('/file_store/preview/data.json').status_code == 302
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
         listing = BeautifulSoup(client.get('/file_store/').text, 'html.parser')
         assert [button['data-preview-name'] for button in listing.select('.file-preview-button')] == ['data.json']
         response = client.get('/file_store/preview/data.json')
@@ -191,10 +191,10 @@ class TestDataInterface:
         directory = data_interface.list_directory('reports/2026', test_user)
         assert [item['name'] for item in directory['files']] == ['budget.csv']
 
-        data_interface.move_path('reports/2026/budget.csv', 'reports/budget.csv', test_user)
+        data_interface.move_paths(['reports/2026/budget.csv'], 'reports', test_user)
         assert data_interface.get_file('reports/budget.csv', test_user)
 
-        data_interface.delete_path('reports', test_user)
+        data_interface.delete_paths(['reports'], test_user)
         assert data_interface.list_directory('', test_user) == {'folders': [], 'files': []}
 
     def test_list_directory_recent_combines_files_and_folders_newest_first(
@@ -472,9 +472,10 @@ class TestFileStoreRoutes:
             'folders': [], 'files': [file_item], 'items': [file_item],
         }
         mock_di.get_total_storage_size.return_value = 100
+        mock_di.quota_bytes.return_value = 1000
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         response = client.get('/file_store/?mode=list')
 
@@ -498,9 +499,10 @@ class TestFileStoreRoutes:
              'size_formatted': '200.0 B', 'mime_type': 'text/plain'},
         ]}
         mock_di.get_total_storage_size.return_value = 300
+        mock_di.quota_bytes.return_value = 1000
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         response = client.get('/file_store/?mode=grid')
 
@@ -532,9 +534,10 @@ class TestFileStoreRoutes:
              'size_formatted': '100.0 B', 'mime_type': 'image/jpeg'},
         ]}
         mock_di.get_total_storage_size.return_value = 100
+        mock_di.quota_bytes.return_value = 1000
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         response = client.get('/file_store/?mode=grid')
 
@@ -549,7 +552,7 @@ class TestFileStoreRoutes:
         mock_di.save_file = Mock(return_value=123)
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         caplog.set_level(logging.INFO)
         data = {'file': (io.BytesIO(b'test content'), 'test.txt')}
@@ -562,7 +565,7 @@ class TestFileStoreRoutes:
     @patch('web_app.file_store.DataInterface')
     def test_upload_file_rejection_is_logged(self, mock_di_class, client, auth_mock, caplog):
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         caplog.set_level(logging.WARNING)
         response = client.post('/file_store/upload', data={}, content_type='multipart/form-data')
@@ -573,7 +576,7 @@ class TestFileStoreRoutes:
     def test_download_file(self, client, auth_mock, data_interface, test_user, caplog):
         data_interface.save_file(FileStorage(io.BytesIO(b'download test content'), 'report.csv'), test_user)
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         caplog.set_level(logging.INFO)
         response = client.get('/file_store/download/report.csv')
@@ -595,7 +598,7 @@ class TestFileStoreRoutes:
         )
         mock_di.delete_paths.side_effect = lambda paths, user: deleted.append((paths, user.id))
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         move_response = client.post('/file_store/move-selected', data={
             'paths': ['reports', 'notes.txt'], 'destination': 'archive', 'parent': 'inbox',
@@ -615,7 +618,7 @@ class TestFileStoreRoutes:
         data_interface.save_file(FileStorage(io.BytesIO(b'budget'), 'budget.csv'), test_user, 'reports/2026/budget.csv')
         data_interface.save_file(FileStorage(io.BytesIO(b'large notes'), 'notes.txt'), test_user, 'reports/notes.txt')
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         caplog.set_level(logging.INFO)
         response = client.get('/file_store/download-folder/reports')
@@ -658,7 +661,7 @@ class TestFileStoreRoutes:
         mock_di._cleanup_unreferenced = lambda md: None
 
         with client.session_transaction() as sess:
-            sess['_user_id'] = auth_mock.id
+            sess['_user_id'] = auth_mock.get_id()
 
         caplog.set_level(logging.INFO)
         response = client.post('/file_store/delete_all')
@@ -669,10 +672,6 @@ class TestFileStoreRoutes:
         assert metadata.users[auth_mock.id].folders == []
         assert '"event": "file_store.delete_all"' in caplog.text
         assert '"files": 2' in caplog.text
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
 
 
 def test_versioned_images_reject_stale_content_and_other_account_cache_keys(client, auth_mock, data_interface):
@@ -688,7 +687,7 @@ def test_versioned_images_reject_stale_content_and_other_account_cache_keys(clie
 
     save_image("green")
     with client.session_transaction() as session:
-        session["_user_id"] = auth_mock.id
+        session["_user_id"] = auth_mock.get_id()
     with patch("web_app.file_store.DataInterface", return_value=data_interface):
         listing = BeautifulSoup(client.get("/file_store/?mode=grid").text, "html.parser")
         urls = [
@@ -725,7 +724,7 @@ def test_remove_orphans_keeps_uploaded_files_and_removes_leftovers(client, auth_
         return content
 
     with client.session_transaction() as session:
-        session["_user_id"] = auth_mock.id
+        session["_user_id"] = auth_mock.get_id()
     with patch("web_app.file_store.DataInterface", return_value=data_interface):
         upload = client.post("/file_store/upload", data={
             "file": [(png("red"), "red.png", "image/png"), (png("blue"), "blue.png", "image/png")],
@@ -756,3 +755,138 @@ def test_remove_orphans_keeps_uploaded_files_and_removes_leftovers(client, auth_
             assert client.get(f"/file_store/download/{name}").status_code == 200
         assert len(list(data_interface.thumbnails_dir.iterdir())) == 2
         assert all(client.get(url).status_code == 200 for url in thumbnails)
+
+
+def _login(client, user):
+    with client.session_transaction() as session:
+        session['_user_id'] = user.get_id()
+
+
+def _upload_archive(client, content):
+    return client.post(
+        '/file_store/upload', data={'folder_archive': (io.BytesIO(content), 'folder.zip')},
+        headers={'X-Requested-With': 'XMLHttpRequest'},
+    )
+
+
+def _zip(entries, compression=zipfile.ZIP_DEFLATED):
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, 'w', compression) as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    return content.getvalue()
+
+
+def test_hostile_archives_are_rejected_without_leaving_files(client, auth_mock, data_interface):
+    _login(client, auth_mock)
+    # The first entry is good, so it is already spooled when the second one fails its checksum.
+    corrupt = bytearray(_zip({'good.txt': b'good', 'bad.txt': b'unique content'}, zipfile.ZIP_STORED))
+    corrupt[corrupt.index(b'unique content')] ^= 1
+    encrypted = bytearray(_zip({'secret.txt': b'secret'}))
+    encrypted[encrypted.index(b'PK\x01\x02') + 8] |= 1
+
+    for content, error in (
+        (_zip({'bomb.bin': bytes(1024)}, zipfile.ZIP_BZIP2), 'compression'),
+        (_zip({'bomb.bin': bytes(1024)}, zipfile.ZIP_LZMA), 'compression'),
+        (bytes(encrypted), 'encrypted'),
+        (_zip({'/'.join(['a'] * 100) + '/file.txt': b'deep'}), 'nested'),
+        (bytes(corrupt), 'CRC'),
+    ):
+        response = _upload_archive(client, content)
+        assert response.status_code == 413
+        assert error in response.json['error']
+    assert data_interface.list_files(auth_mock) == []
+    assert not data_interface.files_dir.exists() or not list(data_interface.files_dir.iterdir())
+
+    assert _upload_archive(client, _zip({'docs/good.txt': b'good'})).status_code == 200
+    assert client.get('/file_store/download/docs/good.txt').data == b'good'
+
+
+def test_new_paths_and_entries_are_limited_but_existing_deep_paths_stay_usable(
+    client, auth_mock, data_interface, monkeypatch,
+):
+    _login(client, auth_mock)
+    config = ConfigManager().file_store
+    deep = '/'.join(['a'] * (config.path_max_depth + 1))
+    folders = lambda: data_interface.get_user_metadata(auth_mock).folders  # noqa: E731
+
+    client.post('/file_store/folder', data={'path': deep})
+    client.post('/file_store/folder', data={'path': 'b' * (config.path_max_chars + 1)})
+    assert folders() == []
+
+    with monkeypatch.context() as unlimited:
+        unlimited.setattr(config, 'path_max_depth', 100)
+        data_interface.save_file(FileStorage(io.BytesIO(b'old'), 'old.txt'), auth_mock, f'{deep}/old.txt')
+    assert client.get(f'/file_store/download/{deep}/old.txt').data == b'old'
+    client.post('/file_store/move-selected', data={'paths': ['a'], 'destination': 'deeper'})
+    assert 'deeper' not in folders()
+    client.post('/file_store/delete-selected', data={'paths': ['a']})
+    assert folders() == []
+
+    monkeypatch.setattr(config, 'user_max_entries', 2)
+    assert _upload_archive(client, _zip({'x/1.txt': b'1', '2.txt': b'2'})).status_code == 413
+    assert data_interface.list_files(auth_mock) == [] and not list(data_interface.files_dir.iterdir())
+    assert _upload_archive(client, _zip({'1.txt': b'1', '2.txt': b'2'})).status_code == 200
+
+
+def test_abandoned_folder_download_releases_everything(client, auth_mock, data_interface):
+    import os
+    import threading
+
+    chunk = ConfigManager().file_store.archive_stream_chunk_bytes
+    for name in 'ab':
+        data_interface.save_file(
+            FileStorage(io.BytesIO(os.urandom(chunk * 4)), name), auth_mock, relative_path=f'docs/{name}',
+        )
+    _login(client, auth_mock)
+    opened = []
+    open_blob = data_interface.open_blob
+
+    def tracked_open(file):
+        opened.append(open_blob(file))
+        return opened[-1]
+
+    with patch('web_app.file_store.DataInterface', return_value=data_interface), \
+            patch.object(data_interface, 'open_blob', tracked_open):
+        threads = threading.active_count()
+        response = client.get('/file_store/download-folder/docs')
+        next(response.iter_encoded())
+        assert threading.active_count() == threads
+        response.close()
+    assert len(opened) == 1 and opened[0].closed
+
+
+def test_thumbnail_refuses_image_bombs_but_shrinks_large_photos(
+    client, auth_mock, data_interface, monkeypatch, caplog,
+):
+    from PIL import Image
+
+    monkeypatch.setattr(ConfigManager().file_store, 'thumbnail_max_image_pixels', 1_000_000)
+    for name, format_name in (('bomb.png', 'PNG'), ('photo.jpg', 'JPEG'), ('page.eps', 'EPS')):
+        content = io.BytesIO()
+        Image.new('RGB', (2000, 1000), 'green').save(content, format_name)
+        content.seek(0)
+        data_interface.save_file(FileStorage(content, name), auth_mock)
+    clear = io.BytesIO()
+    Image.new('LA', (600, 300), (0, 0)).save(clear, 'PNG')
+    clear.seek(0)
+    data_interface.save_file(FileStorage(clear, 'clear.png'), auth_mock)
+    _login(client, auth_mock)
+
+    assert client.get('/file_store/thumbnail/bomb.png').status_code == 302
+    assert '"event": "file_store.thumbnail_rejected"' in caplog.text
+    assert client.get('/file_store/thumbnail/page.eps').status_code == 302
+    for name, colour in (('photo.jpg', (0, 128, 0)), ('clear.png', (255, 255, 255))):
+        response = client.get(f'/file_store/thumbnail/{name}')
+        assert response.status_code == 200
+        with Image.open(io.BytesIO(response.data)) as thumbnail:
+            assert thumbnail.size == (300, 150)
+            assert all(abs(a - b) <= 3 for a, b in zip(thumbnail.getpixel((10, 10)), colour))
+
+
+@pytest.mark.parametrize('path', [
+    'download/missing.txt', 'download/%2e%2e', 'download-folder/missing', 'download-folder/%2e%2e', '?path=../x',
+])
+def test_missing_and_invalid_paths_are_not_found(client, auth_mock, data_interface, path):
+    _login(client, auth_mock)
+    assert client.get(f'/file_store/{path}').status_code == 404

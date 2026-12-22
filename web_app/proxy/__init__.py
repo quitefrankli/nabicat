@@ -90,7 +90,6 @@ def _validate_proxy_target(raw_url: str) -> ResolvedWebTarget:
     try:
         target = resolve_web_target(
             raw_url,
-            allow_local=False,
             blocked_hostnames=blocked_hosts,
         )
     except (TargetValidationError, ValueError) as error:
@@ -102,7 +101,7 @@ def _request_target(target: ResolvedWebTarget):
     config = ConfigManager().proxy
     session = requests.Session()
     session.trust_env = False
-    adapter = _PinnedTargetAdapter(target.addresses[target.hostname][0])
+    adapter = _PinnedTargetAdapter(target.addresses[0])
     session.mount("http://", adapter)
     session.mount("https://", adapter)
     try:

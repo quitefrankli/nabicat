@@ -27,6 +27,20 @@ class VideoTooLongError(Exception):
         )
 
 
+class VideoNotAllowedError(Exception):
+    """Raised when yt-dlp skips a live or over-long video. Its message is shown
+    to the user, so it must not name the video."""
+    def __init__(self, max_duration: timedelta):
+        max_minutes = int(max_duration.total_seconds() // 60)
+        super().__init__(
+            f"Video is live or exceeds the maximum length of {max_minutes} minutes"
+        )
+
+
+class YouTubeRequestError(Exception):
+    """A failed request, without its URL: that can hold a search, title or video ID."""
+
+
 @dataclass
 class DownloadProgress:
     """Redis-backed progress shared by all gunicorn workers."""
@@ -97,7 +111,29 @@ def clear_download_progress(progress_id: str) -> None:
     )
 
 
+def _fetch(url: str, *, timeout: float, params: dict | None = None) -> requests.Response:
+    try:
+        response = requests.get(url, params=params, timeout=timeout)
+        response.raise_for_status()
+    except requests.RequestException as error:
+        status = error.response.status_code if error.response is not None else None
+        raise YouTubeRequestError(
+            f"{type(error).__name__} (HTTP status {status})"
+        ) from None
+    return response
+
+
 class AudioDownloader:
+    @staticmethod
+    def _base_ydl_opts(*, use_cookies: bool = True) -> dict:
+        opts = {'quiet': True, 'no_warnings': True}
+        cookie_path = ConfigManager().tubio.cookie_path
+        if use_cookies and cookie_path.exists():
+            opts['cookiefile'] = str(cookie_path)
+        if ConfigManager().debug_mode:
+            opts['nocheckcertificate'] = True
+        return opts
+
     @staticmethod
     def extract_video_id(query: str) -> str | None:
         """Extract video ID from a YouTube URL. Returns None if not a valid YouTube URL."""
@@ -119,16 +155,7 @@ class AudioDownloader:
         url = ConfigManager().tubio.youtube_watch_url_template.format(
             video_id=video_id
         )
-        ydl_opts = {
-            'quiet': True,
-            'no_warnings': True,
-            'skip_download': True,
-        }
-
-        if ConfigManager().tubio.cookie_path.exists():
-            ydl_opts['cookiefile'] = str(ConfigManager().tubio.cookie_path)
-        if ConfigManager().debug_mode:
-            ydl_opts['nocheckcertificate'] = True
+        ydl_opts = AudioDownloader._base_ydl_opts() | {'skip_download': True}
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -203,17 +230,11 @@ class AudioDownloader:
             max_entries=cfg.surprise_mix_entries_per_seed,
         )
         url = cfg.youtube_mix_url_template.format(video_id=video_id)
-        ydl_opts = {
-            'quiet': True,
-            'no_warnings': True,
+        ydl_opts = AudioDownloader._base_ydl_opts() | {
             'skip_download': True,
             'extract_flat': True,
             'playlist_items': f"1-{cfg.surprise_mix_entries_per_seed}",
         }
-        if cfg.cookie_path.exists():
-            ydl_opts['cookiefile'] = str(cfg.cookie_path)
-        if ConfigManager().debug_mode:
-            ydl_opts['nocheckcertificate'] = True
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -271,12 +292,11 @@ class AudioDownloader:
         """
         cfg = ConfigManager().tubio
         try:
-            response = requests.get(
+            response = _fetch(
                 cfg.autocomplete_suggest_url,
                 params={"client": "firefox", "ds": "yt", "q": query},
                 timeout=cfg.autocomplete_request_timeout_s,
             )
-            response.raise_for_status()
             suggestions = json.loads(response.text)[1]
             return [str(s) for s in suggestions][: cfg.autocomplete_max_suggestions]
         except Exception as error:
@@ -303,12 +323,11 @@ class AudioDownloader:
         if sp:
             params["sp"] = sp
         config = ConfigManager().tubio
-        response = requests.get(
+        response = _fetch(
             config.youtube_search_url,
             params=params,
             timeout=config.youtube_search_request_timeout_s,
         )
-        response.raise_for_status()
         html = response.text
         # Extract ytInitialData JSON
         initial_data_match = re.search(r'var ytInitialData = (\{.*?\});', html, re.DOTALL)
@@ -484,11 +503,10 @@ class AudioDownloader:
             video_id=video_id
         )
         try:
-            response = requests.get(
+            response = _fetch(
                 thumbnail_url,
                 timeout=config.youtube_thumbnail_request_timeout_s,
             )
-            response.raise_for_status()
             data = data or DataInterface()
             data.save_thumbnail(crc, response.content)
             log_event(
@@ -505,45 +523,34 @@ class AudioDownloader:
             return None
 
     @staticmethod
-    def _build_ydl_opts(outtmpl: str, progress_hooks: list | None = None) -> dict:
+    def _build_ydl_opts(
+        outtmpl: str,
+        progress_hooks: list | None = None,
+        max_duration: timedelta | None = None,
+    ) -> dict:
+        """Options for one audio download; live and over-long videos are skipped."""
         config = ConfigManager().tubio
-        opts = {
+        max_duration = max_duration or config.direct_video_max_length
+        opts = AudioDownloader._base_ydl_opts(
+            use_cookies=not ConfigManager().debug_mode
+        ) | {
             'format': config.youtube_download_format,
             'outtmpl': outtmpl,
             'noplaylist': True,
-            'quiet': True,
-            'no_warnings': True,
+            'match_filter': yt_dlp.utils.match_filter_func(
+                f"!is_live & duration<={int(max_duration.total_seconds())}"
+            ),
             'postprocessors': [{
                 'key': 'FFmpegExtractAudio',
                 'preferredcodec': config.youtube_audio_preferred_codec,
                 'preferredquality': config.youtube_audio_preferred_quality,
             }],
-            'extractaudio': True,
-            'audioformat': 'm4a',
-            'audioquality': 0,
         }
         if progress_hooks:
             opts['progress_hooks'] = progress_hooks
-        if ConfigManager().tubio.cookie_path.exists() and not ConfigManager().debug_mode:
+        if 'cookiefile' in opts:
             log_event("tubio", "tubio.cookie_file_enabled")
-            opts['cookiefile'] = str(ConfigManager().tubio.cookie_path)
-        if ConfigManager().debug_mode:
-            opts['nocheckcertificate'] = True
         return opts
-
-    @staticmethod
-    def _with_youtube_player_client(ydl_opts: dict, player_client: str) -> dict:
-        retry_opts = {
-            **ydl_opts,
-            'extractor_args': {
-                **ydl_opts.get('extractor_args', {}),
-                'youtube': {
-                    **ydl_opts.get('extractor_args', {}).get('youtube', {}),
-                    'player_client': [player_client],
-                },
-            },
-        }
-        return retry_opts
 
     @staticmethod
     def download_audio_file(video_id: str, ydl_opts: dict) -> None:
@@ -561,7 +568,10 @@ class AudioDownloader:
                 "tubio", "tubio.download_retry",
                 level=logging.WARNING, reason="http_403", player_client=fallback_client,
             )
-            retry_opts = AudioDownloader._with_youtube_player_client(ydl_opts, fallback_client)
+            retry_opts = {
+                **ydl_opts,
+                'extractor_args': {'youtube': {'player_client': [fallback_client]}},
+            }
             with yt_dlp.YoutubeDL(retry_opts) as ydl:
                 ydl.download([url])
 
@@ -584,6 +594,7 @@ class AudioDownloader:
     def _download_to_temp(
         data: DataInterface,
         video_id: str,
+        max_duration: timedelta,
         progress: DownloadProgress | None = None,
     ) -> Path:
         temp_template = data.find_avail_temp_file_path(ext=".%(ext)s")
@@ -591,9 +602,14 @@ class AudioDownloader:
         options = AudioDownloader._build_ydl_opts(
             temp_template.as_posix(),
             [AudioDownloader._progress_hook(progress)] if progress else None,
+            max_duration,
         )
         AudioDownloader.download_audio_file(video_id, options)
-        return temp_template.with_suffix('.m4a')
+        converted_file = temp_template.with_suffix('.m4a')
+        if not converted_file.exists():
+            # yt-dlp reports a video rejected by match_filter as a success.
+            raise VideoNotAllowedError(max_duration)
+        return converted_file
 
     @staticmethod
     def download_youtube_audio(
@@ -603,7 +619,12 @@ class AudioDownloader:
         crc: int | None = None,
         progress_id: str | None = None,
     ) -> AudioMetadata:
-        """Download one video into the library; progress_id publishes its progress."""
+        """Download one video into the user's Favourites, or replace the audio of
+        the existing track crc without changing playlists.
+
+        progress_id publishes the download's progress.
+        """
+        replacing = crc is not None
         log_event(
             "tubio", "tubio.audio_download_started",
             user=user, requested_crc=crc,
@@ -617,9 +638,10 @@ class AudioDownloader:
             converted_file = AudioDownloader._download_to_temp(
                 data,
                 video_id,
+                ConfigManager().tubio.direct_video_limit(user.is_admin),
                 progress,
             )
-            if crc is None:
+            if not replacing:
                 crc = binascii.crc32(converted_file.read_bytes())
             audio = AudioMetadata(
                 crc=crc,
@@ -630,12 +652,15 @@ class AudioDownloader:
                     video_id=video_id,
                 ),
             )
-            output_file = data.app_audio_dir / f"{crc}.m4a"
+            output_file = data.audio_file(crc)
             output_file.parent.mkdir(parents=True, exist_ok=True)
             converted_file.replace(output_file)
             with data.edit_metadata() as metadata:
+                if not replacing:
+                    metadata.get_user(user.id).add_to_playlist(crc)
+                elif crc not in metadata.audios:
+                    raise ValueError("Audio metadata was removed while downloading")
                 metadata.audios[crc] = audio
-                metadata.get_user(user.id).add_to_playlist(crc)
             metadata_saved = True
             AudioDownloader.download_thumbnail(video_id, crc, data=data)
             if progress:
@@ -661,7 +686,11 @@ class AudioDownloader:
         return audio
 
     @staticmethod
-    def cache_youtube_audio(audio_metadata: AudioMetadata) -> None:
+    def cache_youtube_audio(
+        audio_metadata: AudioMetadata,
+        *,
+        max_duration: timedelta,
+    ) -> None:
         """Materialize one uncached YouTube record without changing playlists."""
         video_id = audio_metadata.yt_video_id
         if not video_id:
@@ -673,10 +702,11 @@ class AudioDownloader:
         )
         data = DataInterface()
         converted = None
-        output_file = data.app_audio_dir / f"{audio_metadata.crc}.m4a"
+        output_file = None
         metadata_saved = False
         try:
-            converted = AudioDownloader._download_to_temp(data, video_id)
+            converted = AudioDownloader._download_to_temp(data, video_id, max_duration)
+            output_file = data.audio_file(audio_metadata.crc)
             output_file.parent.mkdir(parents=True, exist_ok=True)
             converted.replace(output_file)
             with data.edit_metadata() as metadata:
@@ -697,7 +727,7 @@ class AudioDownloader:
         except Exception as error:
             if converted is not None:
                 converted.unlink(missing_ok=True)
-            if not metadata_saved:
+            if output_file is not None and not metadata_saved:
                 output_file.unlink(missing_ok=True)
             log_event(
                 "tubio", "tubio.lazy_download_failed",

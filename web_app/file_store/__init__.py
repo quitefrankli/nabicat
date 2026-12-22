@@ -2,12 +2,11 @@ import hashlib
 import io
 import logging
 import mimetypes
-import queue
-import shutil
 import stat
-import threading
 import zipfile
+from collections.abc import Iterator
 from pathlib import PurePosixPath
+from typing import NoReturn
 
 from werkzeug.datastructures import FileStorage
 from flask import Blueprint, Response, abort, render_template, request, send_file, redirect, stream_with_context, url_for, flash
@@ -36,22 +35,28 @@ require_unlocked_blueprint(file_store_api, 'file_store')
 register_app_name(file_store_api, 'File Store')
 
 
-class _ZipQueue:
-    def __init__(self, output: queue.Queue) -> None:
-        self.output = output
-        self.position = 0
+class _ZipBuffer:
+    """Collects a streamed archive's bytes until the response sends them."""
+
+    def __init__(self) -> None:
+        self._pending = bytearray()
+        self._position = 0
 
     def write(self, data: bytes) -> int:
-        if data:
-            self.output.put(data)
-            self.position += len(data)
+        self._pending += data
+        self._position += len(data)
         return len(data)
 
     def tell(self) -> int:
-        return self.position
+        return self._position
 
     def flush(self) -> None:
         pass
+
+    def take(self) -> bytes:
+        data = bytes(self._pending)
+        self._pending.clear()
+        return data
 
 
 def _file_size(file: FileStorage) -> int:
@@ -59,6 +64,15 @@ def _file_size(file: FileStorage) -> int:
     size = file.tell()
     file.seek(0)
     return size
+
+
+def _abort_unavailable(event: str, error: Exception, user) -> NoReturn:
+    """Answer a request for a missing or invalid path with 404."""
+    log_event(
+        'file_store', event, level=logging.WARNING, user=user,
+        reason='file_unavailable', error_type=type(error).__name__, exc_info=error,
+    )
+    abort(404)
 
 
 def _preview_kind(filename: str) -> str | None:
@@ -73,32 +87,23 @@ def _preview_kind(filename: str) -> str | None:
 def index():
     user = cur_user()
     data_interface = DataInterface()
-    base_path = request.form.get('base_path', '').strip('/')
     mode = request.args.get('mode', 'list')
     if mode not in ('list', 'grid'):
         mode = 'list'
     path = request.args.get('path', '')
-    directory = (
-        data_interface.list_directory(path, user, recent=mode == 'list')
-        if user else {'folders': [], 'files': []}
-    )
+    try:
+        directory = data_interface.list_directory(path, user, recent=mode == 'list')
+    except ValueError as error:
+        _abort_unavailable('file_store.list_rejected', error, user)
 
-    # Calculate storage info for all users
-    storage_info = None
-    if user:
-        total_used = data_interface.get_total_storage_size(user)
-        fs_cfg = ConfigManager().file_store
-        max_storage = fs_cfg.admin_quota_bytes if user.has_elevated_access() else fs_cfg.non_admin_quota_bytes
-        usage_percent = (total_used / max_storage) * 100 if max_storage > 0 else 0
-        storage_info = {
-            'used': total_used,
-            'used_formatted': format_file_size(total_used),
-            'max': max_storage,
-            'max_formatted': format_file_size(max_storage),
-            'usage_percent': min(usage_percent, 100),  # Cap at 100%
-            'remaining': max_storage - total_used,
-            'remaining_formatted': format_file_size(max(0, max_storage - total_used))
-        }
+    total_used = data_interface.get_total_storage_size(user)
+    max_storage = data_interface.quota_bytes(user)
+    storage_info = {
+        'used_formatted': format_file_size(total_used),
+        'max_formatted': format_file_size(max_storage),
+        'usage_percent': min(total_used / max_storage * 100, 100) if max_storage > 0 else 0,
+        'remaining_formatted': format_file_size(max(0, max_storage - total_used)),
+    }
 
     return render_template(
         "file_store_index.html", directory=directory, current_path=path,
@@ -159,6 +164,11 @@ def upload_file():
                     )
                     if stat.S_ISLNK(entry.external_attr >> 16):
                         raise ValueError('Folder archive cannot contain links')
+                    # zipfile decompresses other methods without bounding their output.
+                    if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                        raise ValueError('Unsupported folder archive compression')
+                    if entry.flag_bits & ConfigManager().file_store.zip_encrypted_flag:
+                        raise ValueError('Folder archive cannot be encrypted')
                     if entry.is_dir():
                         folders.append(path)
                     else:
@@ -228,7 +238,10 @@ def _send_blob(data_interface: DataInterface, file: FileMetadata, filename: str,
 def download_file(filename: str):
     user = cur_user()
     data_interface = DataInterface()
-    file = data_interface.get_file(filename, user)
+    try:
+        file = data_interface.get_file(filename, user)
+    except (FileNotFoundError, ValueError) as error:
+        _abort_unavailable('file_store.download_rejected', error, user)
     _check_image_cache_request(str(file.blob_id), user)
     log_event(
         "file_store", "file_store.download",
@@ -249,11 +262,7 @@ def preview_file(filename: str):
     try:
         file = data_interface.get_file(filename, user)
     except (FileNotFoundError, ValueError) as error:
-        log_event(
-            'file_store', 'file_store.preview_rejected', user=user,
-            reason='file_unavailable', error_type=type(error).__name__, exc_info=True,
-        )
-        abort(404)
+        _abort_unavailable('file_store.preview_rejected', error, user)
     kind = _preview_kind(filename)
     if kind is None:
         abort(415)
@@ -280,30 +289,34 @@ def preview_file(filename: str):
 def download_folder(folder_path: str):
     user = cur_user()
     data_interface = DataInterface()
-    files = data_interface.get_folder_files(folder_path, user)
+    try:
+        files = data_interface.get_folder_files(folder_path, user)
+    except (FileNotFoundError, ValueError) as error:
+        _abort_unavailable('file_store.download_folder_rejected', error, user)
     log_event(
         "file_store", "file_store.download_folder",
         user=user, bytes=sum(file.size for _, file in files),
         files=len(files),
     )
-    output: queue.Queue[bytes | None] = queue.Queue(
-        maxsize=ConfigManager().file_store.archive_stream_queue_chunks,
-    )
 
-    def stream_zip():
-        def write_zip() -> None:
-            try:
-                with zipfile.ZipFile(_ZipQueue(output), 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-                    for archive_path, file in files:
-                        with data_interface.open_blob(file) as source, \
-                                archive.open(archive_path, 'w', force_zip64=True) as target:
-                            shutil.copyfileobj(source, target)
-            finally:
-                output.put(None)
-
-        threading.Thread(target=write_zip, daemon=True).start()
-        while (chunk := output.get()) is not None:
-            yield chunk
+    def stream_zip() -> Iterator[bytes]:
+        buffer = _ZipBuffer()
+        try:
+            with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                for archive_path, file in files:
+                    with data_interface.open_blob(file) as source, \
+                            archive.open(archive_path, 'w', force_zip64=True) as target:
+                        while chunk := source.read(ConfigManager().file_store.archive_stream_chunk_bytes):
+                            target.write(chunk)
+                            if data := buffer.take():
+                                yield data
+            yield buffer.take()
+        except Exception as error:
+            log_event(
+                "file_store", "file_store.download_folder_failed", level=logging.ERROR,
+                user=user, exc_info=error, error_type=type(error).__name__,
+            )
+            raise
 
     filename = f'{PurePosixPath(folder_path).name}.zip'
     response = Response(stream_with_context(stream_zip()), mimetype='application/zip')
@@ -355,10 +368,10 @@ def delete_file(filename):
     user = cur_user()
     try:
         DataInterface().delete_file(filename, user)
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError) as error:
         log_event(
             "file_store", "file_store.delete_missing",
-            level=logging.WARNING, user=user,
+            level=logging.WARNING, user=user, error_type=type(error).__name__, exc_info=error,
         )
         flash('File not found or could not be deleted.', 'error')
         return redirect(url_for('.index'))
@@ -406,25 +419,6 @@ def rename_file():
         log_event("file_store", "file_store.rename", user=user)
         flash('File renamed successfully!', 'success')
     return redirect(url_for('.index', path=request.form.get('parent', ''), mode='list'))
-
-
-@file_store_api.route('/move', methods=['POST'])
-def move_path():
-    user = cur_user()
-    source = request.form.get('source', '')
-    destination = request.form.get('destination', '')
-    try:
-        DataInterface().move_path(source, destination, user)
-    except (ValueError, FileNotFoundError) as error:
-        log_event(
-            "file_store", "file_store.move_rejected",
-            level=logging.WARNING, user=user,
-            reason="invalid_move", error_type=type(error).__name__,
-        )
-        flash(str(error), 'error')
-    else:
-        log_event("file_store", "file_store.move", user=user)
-    return redirect(url_for('.index', path=request.form.get('parent', '')))
 
 
 @file_store_api.route('/move-selected', methods=['POST'])

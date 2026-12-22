@@ -280,30 +280,11 @@ function unparentGoal(goalId) {
 	reparentGoal(goalId, null);
 }
 
-async function refreshTodoistPage(url, options = {}) {
-	const expandedIds = [...document.querySelectorAll('#app-main-content .accordion-collapse.show')].map(el => el.id);
+function refreshTodoistPage(url, options) {
 	const loadedPages = loadedGoalPages();
-	const response = await fetch(url, options);
-	if (!response.ok) throw new Error('The goal update could not be saved.');
-
-	const nextDocument = new DOMParser().parseFromString(await response.text(), 'text/html');
-	const nextMain = nextDocument.getElementById('app-main-content');
-	const nextModals = nextDocument.getElementById('app-modals');
-	const nextFlash = nextDocument.getElementById('app-flash-messages');
-	if (!nextMain || !nextModals || !nextFlash) throw new Error('The updated goals could not be displayed.');
-
-	document.getElementById('app-main-content').replaceWith(nextMain);
-	document.getElementById('app-modals').replaceWith(nextModals);
-	document.getElementById('app-flash-messages').replaceWith(nextFlash);
-	document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
-	document.body.classList.remove('modal-open');
-	document.body.style.removeProperty('padding-right');
-	document.body.style.removeProperty('overflow');
-	initGoalDragAndDrop();
-	await restoreLoadedGoalPages(loadedPages);
-	expandedIds.forEach(id => {
-		const collapse = document.getElementById(id);
-		if (collapse) bootstrap.Collapse.getOrCreateInstance(collapse, { toggle: false }).show();
+	return refreshPageContent(url, options, () => {
+		initGoalDragAndDrop();
+		return restoreLoadedGoalPages(loadedPages);
 	});
 }
 
@@ -378,12 +359,6 @@ document.addEventListener('DOMContentLoaded', function() {
 	document.addEventListener('click', function(event) {
 		const button = event.target.closest('[data-unparent-goal-id]');
 		if (button) unparentGoal(Number(button.dataset.unparentGoalId));
-	});
-	document.querySelectorAll('button[data-submit-once]').forEach(function(button) {
-		button.form?.addEventListener('submit', function() {
-			button.disabled = true;
-			button.innerHTML = '<i class="bi bi-hourglass-split me-1"></i>Creating...';
-		});
 	});
 
 	document.addEventListener('click', function(event) {

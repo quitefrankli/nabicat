@@ -20,12 +20,12 @@
             </select>
             <div class="loft-project-or">or</div>
             <input id="project-new" type="text" name="project_new" class="loft-input"
-                   placeholder="New topic" maxlength="64">
+                   placeholder="New topic" maxlength="{{ loft_config.project_slug_max_chars }}">
         </div>
 
         <div class="loft-field">
             <label class="loft-label">Post title</label>
-            <input type="text" name="title" class="loft-input" required maxlength="120">
+            <input type="text" name="title" class="loft-input" required maxlength="{{ loft_config.title_max_chars }}">
         </div>
 
         <div class="loft-field">

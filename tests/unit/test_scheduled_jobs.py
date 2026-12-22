@@ -1,50 +1,55 @@
 import logging
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
 
+from web_app.config import ConfigManager
+from web_app.data_interface import DataInterface
 
-def test_backup_job_dispatches_all_backup_sources():
-    from web_app import scheduled_jobs
 
-    backup_dir = Path("/tmp/nabicat-test-backup")
-    root_interface = MagicMock()
-    root_interface.generate_backup_dir.return_value = backup_dir
-    subapp_interface_1 = MagicMock()
-    subapp_interface_2 = MagicMock()
+def test_backup_job_keeps_good_backups_until_a_new_one_succeeds(monkeypatch):
+    from web_app import backup, scheduled_jobs
 
-    with (
-        patch.object(scheduled_jobs, "ensure_local_redis") as ensure_redis,
-        patch.object(scheduled_jobs, "DataInterface", return_value=root_interface),
-        patch.object(
-            scheduled_jobs,
-            "get_all_data_interfaces",
-            return_value=[subapp_interface_1, subapp_interface_2],
-        ),
-    ):
+    class Store(DataInterface):
+        fail = False
+
+        def backup_data(self, backup_dir):
+            if self.fail:
+                raise RuntimeError("disk error")
+            (backup_dir / "store").write_text("data")
+
+    monkeypatch.setattr(scheduled_jobs, "ensure_local_redis", lambda: None)
+    monkeypatch.setattr(scheduled_jobs, "send_alert_email", lambda *_: None)
+    monkeypatch.setattr(backup, "get_all_data_interfaces", lambda: [Store])
+    with DataInterface().edit_users() as users:
+        users.add(DataInterface().generate_new_user("admin", "pass"))
+    backups = DataInterface().backups_directory
+    count = ConfigManager().backup_max_count
+    good = [f"2020010100000{index}" for index in range(count)]
+    for name in good:
+        (backups / name).mkdir(parents=True)
+
+    monkeypatch.setattr(Store, "fail", True)
+    with pytest.raises(RuntimeError):
         scheduled_jobs.run_backup()
+    assert sorted(path.name for path in backups.iterdir()) == good
 
-    ensure_redis.assert_called_once_with()
-    root_interface.generate_backup_dir.assert_called_once_with()
-    root_interface.backup_data.assert_called_once_with(backup_dir)
-    subapp_interface_1.return_value.backup_data.assert_called_once_with(backup_dir)
-    subapp_interface_2.return_value.backup_data.assert_called_once_with(backup_dir)
+    monkeypatch.setattr(Store, "fail", False)
+    scheduled_jobs.run_backup()
+    remaining = sorted(path.name for path in backups.iterdir())
+    assert remaining[:-1] == good[1:]
+    assert (backups / remaining[-1] / "store").read_text() == "data"
 
 
 def test_backup_failure_alerts_and_fails_the_systemd_job():
     from web_app import scheduled_jobs
     from web_app.encryption.errors import EncryptedDataLocked
 
-    locked_interface = MagicMock()
-    locked_interface.return_value.backup_data.side_effect = EncryptedDataLocked()
-
     with (
         patch.object(scheduled_jobs, "ensure_local_redis"),
-        patch.object(scheduled_jobs, "DataInterface"),
-        patch.object(scheduled_jobs, "get_all_data_interfaces", return_value=[locked_interface]),
+        patch.object(scheduled_jobs, "run_full_backup", side_effect=EncryptedDataLocked()),
         patch.object(scheduled_jobs, "send_alert_email") as send_alert,
         pytest.raises(EncryptedDataLocked),
     ):

@@ -38,7 +38,7 @@ class TestGalleryUploadAndDelete:
         proj, post = di.create_gallery_post(alice, "Album", "Trip", "desc")
         post_dir = projects_dir / proj / post
 
-        n = di.add_gallery_images(
+        n = di.add_gallery_media(
             alice, proj, post, [_png_file_storage("photo.png", size=(2000, 1000))]
         )
         assert n == 1
@@ -63,7 +63,7 @@ class TestGalleryUploadAndDelete:
         assert 'src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="' in rendered
         assert "alice" in rendered
 
-        di.delete_gallery_image(proj, post, "photo.webp")
+        di.delete_gallery_media(proj, post, "photo.webp")
         assert not (post_dir / "photo.png").exists()
         assert not (post_dir / "photo.webp").exists()
         assert not (post_dir / "thumbs" / "photo.webp.webp").exists()
@@ -226,7 +226,7 @@ class TestGalleryUploadAndDelete:
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
         proj, post = di.create_gallery_post(alice, "Album", "Order", "")
-        di.add_gallery_images(
+        di.add_gallery_media(
             alice, proj, post,
             [_png_file_storage("one.png"), _png_file_storage("two.png"), _png_file_storage("three.png")],
         )
@@ -355,7 +355,7 @@ class TestGalleryUploadAndDelete:
 
         # Quota is checked against the persisted WebP derivative, not an original.
         with pytest.raises(APIError, match="quota"):
-            di.add_gallery_images(alice, proj, post, [_png_file_storage("big.png", size=(200, 200))])
+            di.add_gallery_media(alice, proj, post, [_png_file_storage("big.png", size=(200, 200))])
 
     @pytest.mark.ffmpeg
     def test_non_media_bytes_with_image_extension_are_rejected(self, projects_dir):
@@ -371,7 +371,7 @@ class TestGalleryUploadAndDelete:
             content_type="image/png",
         )
         with pytest.raises(APIError, match="evil.png"):
-            di.add_gallery_images(alice, proj, post, [evil])
+            di.add_gallery_media(alice, proj, post, [evil])
 
         # Critical: the original must not be left on disk and the gallery must
         # not list it.

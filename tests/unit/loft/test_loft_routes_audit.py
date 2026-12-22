@@ -24,7 +24,7 @@ class TestLoftFailureAudit:
         alice = User("alice", "x", "fa", is_admin=False)
         monkeypatch.setattr(helpers.login_manager, "_user_callback", lambda _: alice)
         with client.session_transaction() as session:
-            session["_user_id"] = alice.id
+            session["_user_id"] = alice.get_id()
         response = client.post("/loft/new", data=data,
                                headers={"X-Requested-With": "XMLHttpRequest"})
         assert response.status_code == 400
@@ -50,7 +50,7 @@ class TestLoftFailureAudit:
         monkeypatch.setattr(helpers.login_manager, "_user_callback", lambda _: alice)
         DataInterface().create_gallery_post(alice, "album", "private title", "")
         with client.session_transaction() as session:
-            session["_user_id"] = alice.id
+            session["_user_id"] = alice.get_id()
         response = client.post("/loft/new", data={"project_existing": "album",
             "title": "private title"},
             headers={"X-Requested-With": "XMLHttpRequest"})
@@ -63,7 +63,7 @@ class TestLoftFailureAudit:
         monkeypatch.setattr(helpers.login_manager, "_user_callback", lambda _: alice)
         monkeypatch.setattr(ConfigManager().loft, "gallery_max_files_per_upload", 0)
         with client.session_transaction() as session:
-            session["_user_id"] = alice.id
+            session["_user_id"] = alice.get_id()
         response = client.post("/loft/new", data={"project_new": "album",
             "title": "private title",
             "files": (BytesIO(b"secret bytes"), "private-file.png")},
@@ -85,7 +85,7 @@ class TestLoftFailureAudit:
             raise OSError(private_error)
         monkeypatch.setattr(DataInterface, "create_gallery_post", fail)
         with client.session_transaction() as session:
-            session["_user_id"] = alice.id
+            session["_user_id"] = alice.get_id()
         with pytest.raises(OSError):
             client.post("/loft/new", data={"project_new": "album",
                 "title": "private title"})

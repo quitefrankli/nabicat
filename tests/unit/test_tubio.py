@@ -330,7 +330,7 @@ class TestSearchYoutubeWithDirectUrl:
 class TestDownloadProgress:
     def test_missing_progress_returns_event_stream_payload(self, client, auth_mock):
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         response = client.get(f'/tubio/download_progress/{"0" * 32}')
 
@@ -338,7 +338,7 @@ class TestDownloadProgress:
         assert response.mimetype == 'text/event-stream'
         assert response.get_data(as_text=True) == 'data: {"status": "not_found"}\n\n'
 
-    @patch('web_app.tubio.routes.downloads.get_playlists_data', return_value=[])
+    @patch('web_app.tubio.routes.playlists.get_playlists_data', return_value=[])
     @patch('web_app.tubio.routes.downloads.get_cached_yt_vid_ids', return_value=set())
     @patch('web_app.tubio.routes.downloads.AudioDownloader.download_youtube_audio')
     def test_youtube_download_resolves_playlist_dependencies(
@@ -346,7 +346,7 @@ class TestDownloadProgress:
     ):
         mock_download.return_value = Mock(crc=123)
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         response = client.post(
             '/tubio/youtube_download',
@@ -446,7 +446,7 @@ class TestTrimAudio:
         audio_path = tubio_data.app_audio_dir / '123.m4a'
         audio_path.write_bytes(b'original-audio')
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         with patch(
             'web_app.tubio.routes.media.DataInterface',
@@ -470,7 +470,7 @@ class TestTrimAudio:
         self, mock_di_class, client, auth_mock
     ):
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         response = client.post('/tubio/audio/123/trim', data={
             'trim_start_s': '-1',
@@ -491,7 +491,7 @@ class TestPlaylistMutations:
             user_metadata.get_playlist("Road Trip").audio_crcs = [101, 202]
 
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         with patch('web_app.tubio.routes.playlists.DataInterface', return_value=tubio_data):
             response = client.post(
@@ -520,7 +520,7 @@ class TestPlaylistMutations:
         (tubio_data.app_thumbnails_dir / "101.jpg").write_bytes(b"thumbnail")
 
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         with patch('web_app.tubio.routes.media.DataInterface', return_value=tubio_data):
             response = client.post(
@@ -560,7 +560,7 @@ class TestPlaylistMutations:
         audio_path.write_bytes(b"shared-audio")
 
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         with (
             patch(
@@ -601,7 +601,7 @@ class TestPlaylistMutations:
             ))
 
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         with patch('web_app.tubio.routes.playlists.DataInterface', return_value=tubio_data):
             response = client.post(
@@ -628,7 +628,7 @@ class TestPlaylistMutations:
             user_metadata.get_playlist("Road Trip")
 
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         with patch('web_app.tubio.routes.playlists.DataInterface', return_value=tubio_data):
             response = client.post(
@@ -655,7 +655,7 @@ class TestPlaylistMutations:
             user_metadata.get_playlist("Road Trip")
 
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         def upload(audio: bytes, playlist_name: str):
             return client.post('/tubio/upload', data={
@@ -697,7 +697,7 @@ class TestSearchRoutes:
     ):
         auth_mock.is_admin = is_admin
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         with (
             patch('web_app.tubio.routes.playlists.DataInterface', return_value=tubio_data),
@@ -731,7 +731,7 @@ class TestSearchRoutes:
             ).audio_crcs = [101]
 
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         search_result = {
             'results': [],
@@ -760,7 +760,7 @@ class TestSearchRoutes:
         self, client, auth_mock, tubio_data
     ):
         with client.session_transaction() as session:
-            session['_user_id'] = auth_mock.id
+            session['_user_id'] = auth_mock.get_id()
 
         search_result = {
             'results': [{

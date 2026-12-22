@@ -1,6 +1,6 @@
 import logging
 
-from flask import flash, redirect, request, url_for
+from flask import flash, redirect, render_template, request, url_for
 
 from web_app.config import ConfigManager
 from web_app.auth import cur_user, limiter
@@ -98,6 +98,23 @@ def get_playlists_data(
         ]
         playlists.append((playlist.name, add_track_occurrences(tracks)))
     return playlists
+
+
+def library_html(data: DataInterface) -> str:
+    return render_template(
+        'playlists.html',
+        playlists=get_playlists_data(cur_user(), data=data),
+    )
+
+
+def accessible_audio(data: DataInterface, crc: int) -> AudioMetadata | None:
+    """The track if the current user may use it, counting this as activity."""
+    with data.edit_metadata() as metadata:
+        user_metadata = metadata.users.get(cur_user().id)
+        audio = metadata.audios.get(crc)
+        if user_metadata is None or audio is None or not user_metadata.touch_accessible(crc):
+            return None
+        return audio.model_copy(deep=True)
 
 
 def _parse_track_crcs(raw_crcs: str) -> list[int]:

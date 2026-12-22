@@ -8,6 +8,7 @@ from werkzeug.test import EnvironBuilder
 import base64
 import gzip
 import json
+import os
 import web_app.auth as helpers
 import web_app.loft as loft_module
 from PIL import Image
@@ -27,7 +28,7 @@ class TestGalleryEditRoute:
         monkeypatch.setattr(
             helpers.login_manager,
             "_user_callback",
-            lambda username: alice if username == alice.id else None,
+            lambda username: alice if username == alice.get_id() else None,
         )
         monkeypatch.setattr(
             ConfigManager().loft,
@@ -35,7 +36,7 @@ class TestGalleryEditRoute:
             1,
         )
         with client.session_transaction() as session:
-            session["_user_id"] = alice.id
+            session["_user_id"] = alice.get_id()
             session["_fresh"] = True
 
         response = client.post(
@@ -63,7 +64,7 @@ class TestGalleryEditRoute:
         monkeypatch.setattr(
             helpers.login_manager,
             "_user_callback",
-            lambda username: alice if username == alice.id else None,
+            lambda username: alice if username == alice.get_id() else None,
         )
         monkeypatch.setattr(
             ConfigManager().loft,
@@ -76,7 +77,7 @@ class TestGalleryEditRoute:
             True,
         )
         with client.session_transaction() as session:
-            session["_user_id"] = alice.id
+            session["_user_id"] = alice.get_id()
             session["_fresh"] = True
 
         builder = EnvironBuilder(
@@ -104,11 +105,11 @@ class TestGalleryEditRoute:
         monkeypatch.setattr(
             helpers.login_manager,
             "_user_callback",
-            lambda username: alice if username == alice.id else None,
+            lambda username: alice if username == alice.get_id() else None,
         )
 
         with client.session_transaction() as sess:
-            sess["_user_id"] = alice.id
+            sess["_user_id"] = alice.get_id()
             sess["_fresh"] = True
 
         new_response = client.get("/loft/new")
@@ -145,11 +146,11 @@ class TestGalleryEditRoute:
         monkeypatch.setattr(
             helpers.login_manager,
             "_user_callback",
-            lambda username: alice if username == alice.id else None,
+            lambda username: alice if username == alice.get_id() else None,
         )
 
         with client.session_transaction() as sess:
-            sess["_user_id"] = alice.id
+            sess["_user_id"] = alice.get_id()
             sess["_fresh"] = True
 
         edit_response = client.get(f"/loft/{proj}/{post}/edit")
@@ -181,7 +182,7 @@ class TestGalleryEditRoute:
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
         proj, post = di.create_gallery_post(alice, "Album", "Reorder", "")
-        di.add_gallery_images(
+        di.add_gallery_media(
             alice, proj, post, [_png_file_storage("one.png"), _png_file_storage("two.png")]
         )
         with di.edit_meta() as store:
@@ -190,10 +191,10 @@ class TestGalleryEditRoute:
         monkeypatch.setattr(
             helpers.login_manager,
             "_user_callback",
-            lambda username: alice if username == alice.id else None,
+            lambda username: alice if username == alice.get_id() else None,
         )
         with client.session_transaction() as sess:
-            sess["_user_id"] = alice.id
+            sess["_user_id"] = alice.get_id()
             sess["_fresh"] = True
 
         edit_response = client.get(f"/loft/{proj}/{post}/edit")
@@ -223,14 +224,14 @@ class TestGalleryEditRoute:
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
         proj, post = di.create_gallery_post(alice, "Album", "Reorder", "")
-        di.add_gallery_images(alice, proj, post, [_png_file_storage("one.png")])
+        di.add_gallery_media(alice, proj, post, [_png_file_storage("one.png")])
         monkeypatch.setattr(
             helpers.login_manager,
             "_user_callback",
-            lambda username: alice if username == alice.id else None,
+            lambda username: alice if username == alice.get_id() else None,
         )
         with client.session_transaction() as sess:
-            sess["_user_id"] = alice.id
+            sess["_user_id"] = alice.get_id()
             sess["_fresh"] = True
 
         response = client.post(
@@ -285,10 +286,10 @@ class TestRestrictedPostRoute:
         monkeypatch.setattr(
             helpers.login_manager,
             "_user_callback",
-            lambda username: elevated if username == elevated.id else None,
+            lambda username: elevated if username == elevated.get_id() else None,
         )
         with client.session_transaction() as sess:
-            sess["_user_id"] = elevated.id
+            sess["_user_id"] = elevated.get_id()
             sess["_fresh"] = True
 
         response = client.get("/loft/ideas/private/")
@@ -307,6 +308,19 @@ class TestRestrictedPostRoute:
 
         assert client.get("/loft/ideas/public/index.html").status_code == 200
         assert client.get(f"/loft/ideas/public/{escape}/index.html").status_code == 404
+
+    def test_dot_segments_cannot_hide_a_post_from_its_visibility(self, client, projects_dir):
+        _make_post(projects_dir, "ideas", "private")
+        with DataInterface().edit_meta() as store:
+            store.projects["ideas"].posts["private"].visibility = loft_module.PostVisibility.RESTRICTED
+
+        for path in (
+            "/loft/./ideas/private/index.html", "/loft/%2e/ideas/private/index.html",
+            "/loft/ideas/./private/index.html", "/loft/ideas/%2e/private/index.html",
+            "/loft/ideas/%2e%2e/ideas/private/index.html",
+            "/loft/%2e/ideas/", "/loft/%2e/", "/loft/%2e%2e/",
+        ):
+            assert client.get(path).status_code == 404, path
 
 
 class TestRawPostRoutes:
@@ -354,19 +368,63 @@ class TestRawPostRoutes:
         topic_page = client.get("/loft/demos/").get_data(as_text=True)
         assert 'data-gallery-src="/loft/demos/lights/thumbs/cover.png.webp"' in topic_page
 
-    def test_undecodable_cover_rejects_upload(self, client, projects_dir, monkeypatch):
-        archive = gzip.decompress(
-            base64.b64decode(_raw_post_archive({"cover.jpg": b"not an image"}))
-        )
+    @pytest.mark.parametrize("extra_files,error", [
+        ({"cover.jpg": b"not an image"}, "cover.jpg"),
+        ({"../escape.html": b"outside"}, "path traversal"),
+    ])
+    def test_rejected_upload_changes_nothing(self, client, projects_dir, monkeypatch, extra_files, error):
+        def upload(post_name):
+            archive = gzip.decompress(base64.b64decode(_raw_post_archive(extra_files)))
+            monkeypatch.setattr(
+                loft_module, "parse_upload_request",
+                lambda: ({"project": "demos", "post_name": post_name,
+                          "visibility": "restricted"}, BytesIO(archive)),
+            )
+            return client.post("/loft/api/upload_post")
+
+        rejected = upload("lights")
+
+        assert rejected.status_code == 400
+        assert error in rejected.get_json()["error"]
+        assert client.get("/loft/demos/lights/").status_code == 404
+        assert client.get("/loft/demos/lights/index.html").status_code == 404
+        assert client.get("/loft/demos/").status_code == 404
+        assert not list(projects_dir.iterdir())
+        assert not list((projects_dir.parent / ".raw-post-staging").iterdir())
+
+        # Rejected replacements leave the published post alone.
+        _make_post(projects_dir, "demos", "lights")
+        assert upload("lights").status_code == 400
+        assert b"<h1>test</h1>" in client.get("/loft/demos/lights/").data
+
+    def test_replacing_a_post_swaps_files_and_never_shows_them_under_the_old_visibility(
+        self, client, projects_dir, monkeypatch,
+    ):
+        _make_post(projects_dir, "demos", "lights")
+        (projects_dir / "demos" / "lights" / "old.txt").write_text("old")
+        archive = gzip.decompress(base64.b64decode(_raw_post_archive({"new.txt": b"new"})))
         monkeypatch.setattr(
             loft_module, "parse_upload_request",
-            lambda: ({"project": "demos", "post_name": "lights"}, BytesIO(archive)),
+            lambda: ({"project": "demos", "post_name": "lights",
+                      "visibility": visibility}, BytesIO(archive)),
         )
+        during_swap = []
+        real_replace = os.replace
 
-        response = client.post("/loft/api/upload_post")
+        def replace_and_look(source, destination):
+            real_replace(source, destination)
+            if destination == projects_dir / "demos" / "lights":
+                during_swap.append(client.get("/loft/demos/lights/new.txt").status_code)
+        monkeypatch.setattr("web_app.loft.data_interface.os.replace", replace_and_look)
 
-        assert response.status_code == 400
-        assert "cover.jpg" in response.get_json()["error"]
+        visibility = "restricted"
+        assert client.post("/loft/api/upload_post").status_code == 200
+        assert client.get("/loft/demos/lights/new.txt").status_code == 404
+        visibility = "public"
+        assert client.post("/loft/api/upload_post").status_code == 200
+        assert client.get("/loft/demos/lights/new.txt").data == b"new"
+        assert client.get("/loft/demos/lights/old.txt").status_code == 404
+        assert during_swap == [404, 404]
 
     def test_upload_rejects_unknown_visibility(
         self,
@@ -424,7 +482,7 @@ class TestLoftBrowsing:
         di = DataInterface()
         alice = User("alice", "x", "fa", is_admin=False)
         proj, older = di.create_gallery_post(alice, "Cats", "Sunny Nap", "")
-        di.add_gallery_images(alice, proj, older, [_png_file_storage("nap.png")])
+        di.add_gallery_media(alice, proj, older, [_png_file_storage("nap.png")])
         _, newer = di.create_gallery_post(alice, "Cats", "Zoomies", "")
         _make_post(projects_dir, "experiments", "raw-demo", date="2020-01-01")
         with di.edit_meta() as store:

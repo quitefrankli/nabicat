@@ -15,7 +15,7 @@ from werkzeug.datastructures import FileStorage
 
 from web_app.data_interface import DataInterface
 from web_app.auth import parse_request, authenticate_user, generate_ephemeral_keypair, limiter
-from web_app.data_registry import get_all_data_interfaces
+from web_app.backup import run_full_backup
 from web_app.llm import LLMError, LLMRequest, active_provider_name, complete
 from web_app.file_store.data_interface import DataInterface as FileStoreDataInterface
 from web_app.config import ConfigManager
@@ -137,7 +137,7 @@ def api_token():
         log_event("api", "api.token_login_rejected", level=logging.WARNING,
                   reason="invalid_credentials", status=401)
         raise AuthenticationError("Invalid credentials", status=401)
-    token = issue_api_token(username)
+    token = issue_api_token(DataInterface().load_users()[username])
     log_event("api", "api.token_issued", user=username,
               lifetime_s=ConfigManager().api_jwt_lifetime_s, status=200)
     response = jsonify(access_token=token, token_type="Bearer",
@@ -166,11 +166,8 @@ def handle_github_webhook():
     if not auth_header or not auth_header.startswith("Basic "):
         return jsonify({"error": "Missing or invalid Authorization header"}), 401
 
-    encoded_credentials = auth_header.split(" ")[1]
-    decoded_bytes = base64.b64decode(encoded_credentials)
-    decoded_credentials = decoded_bytes.decode("utf-8")
-
     try:
+        decoded_credentials = base64.b64decode(auth_header.removeprefix("Basic ")).decode()
         username, password = decoded_credentials.split(":", 1)
     except ValueError:
         log_event(
@@ -224,16 +221,12 @@ def api_update():
 def api_backup():
     request_body = parse_request()
 
-    backup_dir = DataInterface().generate_backup_dir()
-    DataInterface().backup_data(backup_dir)
-    data_interfaces = get_all_data_interfaces()
-    for data_interface_class in data_interfaces:
-        data_interface_class().backup_data(backup_dir)
+    data_interfaces = run_full_backup()
 
     log_event(
         "api", "api.backup_completed",
         user=request_body.get("username"),
-        data_interfaces=len(data_interfaces),
+        data_interfaces=data_interfaces,
     )
 
     return jsonify({"success": True, "message": "Backup complete"})
@@ -307,6 +300,16 @@ def api_push():
     log_event("api", "api.data_pushed", user=user, bytes=uploaded_bytes)
     return jsonify({"success": True, "message": "Data pushed successfully"}), 200
 
+def _reject_file_operation(error: Exception, operation: str, user):
+    not_found = isinstance(error, FileNotFoundError)
+    log_event(
+        "api", f"{operation}_failed" if not_found else f"{operation}_rejected",
+        level=logging.WARNING, user=user, reason="not_found" if not_found else "invalid_path",
+        error_type=type(error).__name__, exc_info=True,
+    )
+    return jsonify({"error": str(error)}), 404 if not_found else 400
+
+
 @api_api.route("/pull", methods=["POST"])
 @_handle_api_error
 def api_pull():
@@ -318,19 +321,8 @@ def api_pull():
 
     try:
         file = FileStoreDataInterface().get_file(name, user)
-    except ValueError as error:
-        log_event(
-            "api", "api.data_pull_rejected", level=logging.WARNING,
-            user=user, reason="invalid_path", error_type=type(error).__name__, exc_info=True,
-        )
-        return jsonify({"error": str(error)}), 400
-    except FileNotFoundError as e:
-        log_event(
-            "api", "api.data_pull_failed",
-            level=logging.WARNING, user=user, reason="not_found",
-            error_type=type(e).__name__, exc_info=True,
-        )
-        return jsonify({"error": str(e)}), 404
+    except (ValueError, FileNotFoundError) as error:
+        return _reject_file_operation(error, "api.data_pull", user)
 
     log_event("api", "api.data_pulled", user=user, bytes=file.size)
     return file_download_response(FileStoreDataInterface().open_blob(file), file.size, name)
@@ -346,19 +338,8 @@ def api_delete():
 
     try:
         FileStoreDataInterface().delete_file(name, user)
-    except ValueError as error:
-        log_event(
-            "api", "api.data_delete_rejected", level=logging.WARNING,
-            user=user, reason="invalid_path", error_type=type(error).__name__, exc_info=True,
-        )
-        return jsonify({"error": str(error)}), 400
-    except FileNotFoundError as e:
-        log_event(
-            "api", "api.data_delete_failed",
-            level=logging.WARNING, user=user, reason="not_found",
-            error_type=type(e).__name__, exc_info=True,
-        )
-        return jsonify({"error": str(e)}), 404
+    except (ValueError, FileNotFoundError) as error:
+        return _reject_file_operation(error, "api.data_delete", user)
 
     log_event("api", "api.data_deleted", user=user)
     return jsonify({"success": True, "message": "Data deleted successfully"}), 200

@@ -54,7 +54,9 @@ class User(BaseModel):
         return user
 
     def get_id(self) -> str:
-        return self.id
+        """Identify login sessions by the account's unique folder, not its username:
+        a username can be registered again after its account is deleted."""
+        return self.folder
 
     @property
     def is_authenticated(self) -> bool:
@@ -86,13 +88,6 @@ class User(BaseModel):
 
     def has_elevated_access(self) -> bool:
         return self.is_admin or self.is_elevated
-
-    def to_dict(self) -> dict[str, Any]:
-        return self.model_dump(by_alias=True)
-
-    @staticmethod
-    def from_dict(data: dict[str, Any]) -> User:
-        return User.model_validate(data)
 
 
 class UsersFile(RootModel[list[User]]):

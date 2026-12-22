@@ -76,7 +76,7 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
 
     admin = auth_loader(User(username="admin", password="pw", folder="admin", is_admin=True))
     with client.session_transaction() as session:
-        session["_user_id"] = admin.id
+        session["_user_id"] = admin.get_id()
     admin_page = client.get("/").get_data(as_text=True)
     assert "draft.webp" not in admin_page and "hidden.webp" not in admin_page
     assert _contents_entry("cats", 3) in admin_page

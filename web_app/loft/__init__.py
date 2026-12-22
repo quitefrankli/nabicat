@@ -26,6 +26,7 @@ from web_app.loft.data_interface import (
     PostVisibility,
     Project,
     ScrapbookPiece,
+    make_raw_post,
 )
 from web_app.auth import cur_user, limiter
 from web_app.blueprint_registration import register_app_name
@@ -245,7 +246,7 @@ def new_post():
             if files:
                 try:
                     g.loft_operation_stage = "add_media"
-                    di.add_gallery_images(user, project_slug, post_slug, files)
+                    di.add_gallery_media(user, project_slug, post_slug, files)
                 except (APIError, OSError) as error:
                     # Roll back the empty post so create-with-images is atomic.
                     g.loft_operation_stage = "rollback_post"
@@ -284,14 +285,9 @@ def view_project(project: str):
     if any(p.name == project for p in posts_by_project):
         return render_scrapbook(topic=project, posts_by_project=posts_by_project)
     # Old links to a post named after its topic.
-    same_named_post_dir = data_interface._post_dir(project, project)
     if (
-        same_named_post_dir.is_dir()
-        and data_interface.user_can_view(
-            flask_login.current_user,
-            project,
-            project,
-        )
+        data_interface.user_can_view(flask_login.current_user, project, project)
+        and data_interface._post_dir(project, project).is_dir()
     ):
         return redirect(url_for('.view_post', project=project, post=project))
     abort(404)
@@ -363,7 +359,7 @@ def edit_post(project: str, post: str):
                 g.loft_file_count = len(files)
                 if files:
                     g.loft_operation_stage = "add_media"
-                    di.add_gallery_images(cur_user(), project, post, files)
+                    di.add_gallery_media(cur_user(), project, post, files)
             else:
                 _audit_failure("unsupported_post_type")
                 # raw/legacy posts: meta-only updates aren't supported
@@ -503,47 +499,20 @@ def upload_post():
         _audit_failure("invalid_visibility", error=error)
         return jsonify({"error": "Invalid visibility"}), 400
 
-    data_interface = DataInterface()
-    try:
-        post_dir = data_interface._post_dir(project, post_name)
-    except APIError as e:
-        _audit_failure(e.reason, error=e)
-        return jsonify({"error": str(e)}), 400
-    post_dir.mkdir(parents=True, exist_ok=True)
-
+    date = request_body.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    meta = make_raw_post(request_body.get("title") or post_name, date, actor, visibility)
     try:
         with tempfile.TemporaryFile() as archive_data:
             shutil.copyfileobj(upload_stream, archive_data, ConfigManager().api_transfer_chunk_bytes)
             archive_data.seek(0)
-            with zipfile.ZipFile(archive_data, 'r') as zf:
-                for member in zf.namelist():
-                    target = (post_dir / member).resolve()
-                    if not target.is_relative_to(post_dir.resolve()):
-                        _audit_failure("archive_path_traversal")
-                        return jsonify({"error": "Zip contains path traversal"}), 400
-                zf.extractall(post_dir)
+            meta = DataInterface().publish_raw_post(project, post_name, archive_data, meta)
     except (zipfile.BadZipFile, gzip.BadGzipFile, EOFError, zlib.error) as error:
         _audit_failure("invalid_zip", error=error)
         return jsonify({"error": "Invalid zip data"}), 400
-
-    try:
-        cover = data_interface.make_raw_post_cover(project, post_name)
     except APIError as error:
         _audit_failure(error.reason, error=error)
         return jsonify({"error": str(error)}), 400
 
-    forced_date = request_body.get("date")
-    date = forced_date if forced_date else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-    data_interface.atomic_delete(post_dir / "meta.json")
-    data_interface.register_raw_post(
-        project,
-        post_name,
-        request_body.get("title") or post_name,
-        actor,
-        date,
-        visibility,
-        cover,
-    )
     log_event(
         "loft",
         "loft.raw_post_uploaded",
@@ -551,7 +520,7 @@ def upload_post():
         project=project,
         post=post_name,
         visibility=visibility.value,
-        has_cover=cover is not None,
+        has_cover=meta.cover is not None,
     )
     return jsonify({"success": True, "message": f"Post {project}/{post_name} uploaded"}), 200
 

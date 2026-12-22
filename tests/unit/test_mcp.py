@@ -66,6 +66,8 @@ def test_anonymous_connector_session_pings_the_server(client, monkeypatch, caplo
     (b'[{"jsonrpc": "2.0", "id": 1, "method": "ping"}]', 400, -32600),
     (b'{"jsonrpc": "2.0", "id": 9, "method": "resources/list"}', 200, -32601),
     (b'{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "does_not_exist"}}', 200, -32602),
+    (b'{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": []}}', 200, -32602),
+    pytest.param(b"[" * 200_000, 400, -32700, id="deeply nested"),
 ])
 def test_protocol_errors(client, caplog, body, status, code):
     with caplog.at_level(logging.INFO):

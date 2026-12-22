@@ -10,7 +10,7 @@ from web_app.users import User
 def user(auth_loader, client):
     user = auth_loader(User("alice", "password", "alice-folder"))
     with client.session_transaction() as session:
-        session["_user_id"] = user.id
+        session["_user_id"] = user.get_id()
         session["_fresh"] = True
     return user
 

@@ -19,7 +19,7 @@ def log_api(client):
 
     def fetch(options, username='admin'):
         with client.application.app_context():
-            token = issue_api_token(username)
+            token = issue_api_token(DataInterface().load_users()[username])
         return client.post('/api/logs', json=options, headers={'Authorization': f'Bearer {token}'})
 
     return fetch

@@ -26,7 +26,7 @@ def user(auth_loader, client):
         is_admin=False,
     ))
     with client.session_transaction() as session:
-        session["_user_id"] = user.id
+        session["_user_id"] = user.get_id()
     return user
 
 
@@ -38,7 +38,7 @@ def data():
 @pytest.fixture
 def fake_download(tmp_path):
     """Make on-demand conversion write fake audio instead of calling YouTube."""
-    def download_to_temp(_data, video_id):
+    def download_to_temp(_data, video_id, _max_duration, _progress=None):
         converted = tmp_path / f"converted-{video_id}.m4a"
         converted.write_bytes(f"audio-{video_id}".encode())
         return converted

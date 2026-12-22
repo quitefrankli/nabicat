@@ -8,10 +8,11 @@ import shutil
 import tempfile
 import time
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import BinaryIO, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 from werkzeug.datastructures import FileStorage
@@ -46,16 +47,13 @@ class PostVisibility(str, Enum):
 
 
 class PostSummary(BaseModel):
-    """What listings (sidebar, landing cards, sitemap) need to know about a post."""
+    """What listings (contents card, topic pages, sitemap) need to know about a post."""
 
     project: str
     slug: str
     title: str
-    type: PostType
     date: str = ""
-    owner: str = ""
     cover: str | None = None
-    item_count: int = 0
 
 
 class Project(BaseModel):
@@ -208,6 +206,8 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         return self._can_see_nonpublic_posts(user)
 
     def user_can_view(self, user: Optional[User], project: str, post: str) -> bool:
+        if not self._is_post_address(project, post):
+            return False
         meta = self.get_post_meta(project, post)
         return meta.visibility != PostVisibility.RESTRICTED or self._can_see_nonpublic_posts(user)
 
@@ -218,14 +218,11 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
             project=project,
             slug=slug,
             title=meta.title or slug,
-            type=meta.type,
             date=meta.date,
-            owner=meta.owner,
             cover=meta.cover or next(
                 (i.thumb for i in items if i.thumb),
                 next((i.filename for i in items if i.type == "image" and i.filename), None),
             ),
-            item_count=len(items),
         )
 
     def get_posts_by_project(self, user: Optional[User] = None) -> list[Project]:
@@ -298,11 +295,22 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
 
     # ---------- meta ----------
 
+    @staticmethod
+    def _is_post_address(project: str, post: str) -> bool:
+        """Whether both name exactly one directory level.
+
+        "." or ".." would name another post's directory while missing its
+        metadata, and posts without metadata count as public.
+        """
+        return all(
+            part not in ("", ".", "..") and not any(char in part for char in "/\\\0")
+            for part in (project, post)
+        )
+
     def _post_dir(self, project: str, post: str) -> Path:
-        # Trust callers to pass slugs that match existing directories. Path traversal
-        # guard: resolved path must stay inside projects_dir.
         path = self.projects_dir / project / post
-        if not path.resolve().is_relative_to(self.projects_dir.resolve()):
+        # The resolved path is checked too, so a symlink cannot lead outside projects_dir.
+        if not self._is_post_address(project, post) or not path.resolve().is_relative_to(self.projects_dir.resolve()):
             raise APIError("Invalid path", reason="invalid_path")
         return path
 
@@ -339,31 +347,74 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         with self.edit_meta() as store:
             store.projects.setdefault(project, ProjectStore()).posts[post] = meta
 
+    def _remove_post_meta(self, project: str, post: str) -> None:
+        with self.edit_meta() as store:
+            project_store = store.projects.get(project)
+            if project_store is not None:
+                project_store.posts.pop(post, None)
+                if not project_store.posts:
+                    store.projects.pop(project, None)
+
     @staticmethod
     def _post_in_store(store: MetaStore, project: str, post: str) -> Optional[PostMeta]:
         project_store = store.projects.get(project)
         return project_store.posts.get(post) if project_store else None
 
-    def register_raw_post(
-        self,
-        project: str,
-        post: str,
-        title: str,
-        owner: str,
-        date: str,
-        visibility: PostVisibility = PostVisibility.PUBLIC,
-        cover: str | None = None,
-    ) -> None:
-        self.write_post_meta(
-            project,
-            post,
-            make_raw_post(title, date, owner, visibility, cover),
-        )
+    def publish_raw_post(self, project: str, post: str, archive: BinaryIO, meta: PostMeta) -> PostMeta:
+        """Unpack a zip into the post's directory, replacing any post already there.
 
-    def make_raw_post_cover(self, project: str, post: str) -> str | None:
+        The archive is unpacked and checked in a staging directory, so a rejected
+        upload changes nothing. Returns the saved metadata, including the cover.
+        """
+        post_dir = self._post_dir(project, post)
+        cfg = ConfigManager().loft
+        staging_root = self._content_dir / cfg.raw_post_staging_dirname
+        self.ensure_private_directory(staging_root)
+        self._cleanup_stale_staging(staging_root)
+        with tempfile.TemporaryDirectory(dir=staging_root) as staging_dir_name:
+            staged_dir = Path(staging_dir_name) / "post"
+            staged_dir.mkdir()
+            with zipfile.ZipFile(archive) as zip_file:
+                for member in zip_file.namelist():
+                    if not (staged_dir / member).resolve().is_relative_to(staged_dir.resolve()):
+                        raise APIError("Zip contains path traversal", reason="archive_path_traversal")
+                zip_file.extractall(staged_dir)
+            if not (staged_dir / "index.html").is_file():
+                raise APIError("Zip must contain index.html", reason="missing_index")
+            # Old post folders carry their own metadata file; meta.json is shared now.
+            self.atomic_delete(staged_dir / "meta.json")
+            meta = meta.model_copy(update={"cover": self._make_raw_post_cover(staged_dir)})
+            with rmw_lock(f"loft-raw-post:{project}/{post}"):
+                self._swap_in_raw_post(project, post, post_dir, staged_dir, meta)
+        return meta
+
+    def _swap_in_raw_post(
+        self, project: str, post: str, post_dir: Path, staged_dir: Path, meta: PostMeta,
+    ) -> None:
+        """Move a staged post into place, restricted until its files and metadata match."""
+        previous_dir = staged_dir.with_name("previous")
+        previous_meta = self._post_entry(project, post)
+        self.write_post_meta(
+            project, post, meta.model_copy(update={"visibility": PostVisibility.RESTRICTED}),
+        )
+        try:
+            post_dir.parent.mkdir(exist_ok=True)
+            if post_dir.exists():
+                os.replace(post_dir, previous_dir)
+            os.replace(staged_dir, post_dir)
+        except OSError:
+            if previous_dir.exists():
+                os.replace(previous_dir, post_dir)
+            if previous_meta is None:
+                self._remove_post_meta(project, post)
+            else:
+                self.write_post_meta(project, post, previous_meta)
+            raise
+        self.write_post_meta(project, post, meta)
+
+    def _make_raw_post_cover(self, post_dir: Path) -> str | None:
         """Thumbnail the raw post's optional cover image; return its post-relative path."""
         cfg = ConfigManager().loft
-        post_dir = self._post_dir(project, post)
         source = next(
             (post_dir / name for name in cfg.raw_post_cover_filenames if (post_dir / name).is_file()),
             None,
@@ -379,6 +430,8 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
 
     def user_can_edit(self, user: Optional[User], project: str, post: str) -> bool:
         if user is None or not getattr(user, "is_authenticated", False):
+            return False
+        if not self._is_post_address(project, post):
             return False
         owner = self.get_post_meta(project, post).owner
         if user.is_admin:
@@ -516,9 +569,6 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 td.items = [by_filename[filename] for filename in media_order]
             meta.template_data = td
 
-    def add_gallery_images(self, user: User, project: str, post: str, files: list[FileStorage]) -> int:
-        return self.add_gallery_media(user, project, post, files)
-
     def add_gallery_media(self, user: User, project: str, post: str, files: list[FileStorage]) -> int:
         post_dir = self._post_dir(project, post)
         meta = self._post_entry(project, post)
@@ -553,7 +603,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 "Could not prepare gallery upload staging",
                 reason="could_not_prepare_gallery_upload_staging",
             ) from error
-        self._cleanup_stale_gallery_staging(staging_root)
+        self._cleanup_stale_staging(staging_root)
         with tempfile.TemporaryDirectory(dir=staging_root) as staging_dir_name:
             staging_dir = Path(staging_dir_name)
             prepared = self._prepare_gallery_uploads(uploads, staging_dir)
@@ -615,7 +665,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         return owner or User(storage_owner_id)
 
     @staticmethod
-    def _cleanup_stale_gallery_staging(staging_root: Path) -> None:
+    def _cleanup_stale_staging(staging_root: Path) -> None:
         cutoff = time.time() - ConfigManager().loft.gallery_staging_max_age_s
         for entry in staging_root.iterdir():
             try:
@@ -630,7 +680,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                 continue
             except OSError as error:
                 log_event(
-                    "loft", "loft.gallery_staging_cleanup_failed",
+                    "loft", "loft.staging_cleanup_failed",
                     level=logging.WARNING, path=entry.name,
                     exc_info=error, error_type=type(error).__name__,
                 )
@@ -1018,9 +1068,6 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
                                 exc_info=error, error_type=type(error).__name__,
                             )
 
-    def delete_gallery_image(self, project: str, post: str, filename: str) -> None:
-        self.delete_gallery_media(project, post, filename)
-
     def delete_gallery_media(self, project: str, post: str, filename: str) -> None:
         post_dir = self._post_dir(project, post)
         with self.edit_meta() as store:
@@ -1100,12 +1147,7 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         if not post_dir.exists():
             return
         shutil.rmtree(post_dir)
-        with self.edit_meta() as store:
-            project_store = store.projects.get(project)
-            if project_store is not None:
-                project_store.posts.pop(post, None)
-                if not project_store.posts:
-                    store.projects.pop(project, None)
+        self._remove_post_meta(project, post)
         project_dir = post_dir.parent
         if project_dir.is_dir() and not any(project_dir.iterdir()):
             project_dir.rmdir()

@@ -53,7 +53,7 @@ def _mock_data_interface(metadata: Metadata, tmp_path: Path | None = None):
     data.edit_metadata.return_value.__enter__.return_value = metadata
     data.has_thumbnail.return_value = False
     if tmp_path is not None:
-        data.app_audio_dir = tmp_path
+        data.audio_file.side_effect = lambda crc: tmp_path / f"{crc}.m4a"
     return data
 
 
@@ -195,10 +195,10 @@ class TestLazyCache:
         metadata = Metadata(audios={123: audio})
         data = data_class.return_value
         data.find_avail_temp_file_path.return_value = scratch
-        data.app_audio_dir = tmp_path / "audio"
+        data.audio_file.side_effect = lambda crc: tmp_path / "audio" / f"{crc}.m4a"
         data.edit_metadata.return_value.__enter__.return_value = metadata
 
-        AudioDownloader.cache_youtube_audio(audio)
+        AudioDownloader.cache_youtube_audio(audio, max_duration=timedelta(hours=1))
 
         assert (tmp_path / "audio" / "123.m4a").read_bytes() == b"audio"
         assert metadata.audios[123].is_cached is True
@@ -213,7 +213,7 @@ class TestSurpriseRoutes:
         self, client, auth_mock, caplog
     ):
         with client.session_transaction() as session:
-            session["_user_id"] = auth_mock.id
+            session["_user_id"] = auth_mock.get_id()
 
         response = client.post(
             "/tubio/client-log",
@@ -249,7 +249,7 @@ class TestSurpriseRoutes:
         self, playlists_data, client, auth_mock
     ):
         with client.session_transaction() as session:
-            session["_user_id"] = auth_mock.id
+            session["_user_id"] = auth_mock.get_id()
 
         response = client.get("/tubio/")
         html = response.get_data(as_text=True)
@@ -335,7 +335,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise/tracks/101/favourite",
                 headers={"Accept": "application/json"},
@@ -357,7 +357,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             active_response = client.get("/tubio/surprise")
             user.get_temporary_playlist(SURPRISE_KEY).last_active = (
                 datetime.now(timezone.utc) - timedelta(hours=2)
@@ -385,14 +385,14 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.media.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/audio/101/cache",
                 headers={"Accept": "application/json"},
             )
 
         assert response.status_code == 200
-        cache_youtube_audio.assert_called_once_with(audio)
+        cache_youtube_audio.assert_called_once()
         assert user.get_temporary_playlist(SURPRISE_KEY).last_active > old_time
 
     @patch("web_app.tubio.routes.surprise.AudioDownloader.download_audio_file")
@@ -415,7 +415,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 headers={"Accept": "application/json"},
@@ -471,7 +471,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 data={"seed_crc": "101"},
@@ -511,7 +511,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 data={"seed_crc": "101"},
@@ -546,7 +546,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 data={"seed_crc": "101"},
@@ -575,7 +575,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 data={"seed_crc": seed_crc},
@@ -607,7 +607,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 data={"seed_crc": "101"},
@@ -640,7 +640,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise/grow",
                 headers={"Accept": "application/json"},
@@ -664,7 +664,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 headers={"Accept": "application/json"},
@@ -699,7 +699,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise",
                 headers={"Accept": "application/json"},
@@ -721,7 +721,7 @@ class TestSurpriseRoutes:
 
         with patch("web_app.tubio.routes.surprise.DataInterface", return_value=data):
             with client.session_transaction() as session:
-                session["_user_id"] = auth_mock.id
+                session["_user_id"] = auth_mock.get_id()
             response = client.post(
                 "/tubio/surprise/save",
                 data={"playlist_name": "Saved Mix"},

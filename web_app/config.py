@@ -119,7 +119,16 @@ class TubioConfig:
     upload_allowed_extensions: tuple = ("mp3", "mp4", "m4a")
     upload_transcode_format: str = "mp4"
     upload_transcode_bitrate: str = "128k"
+    # Uploads that need converting are refused beyond this length. The timeout
+    # stays below the request timeouts of gunicorn and nginx.
+    upload_max_duration: timedelta = timedelta(hours=4)
+    upload_transcode_timeout_s: float = 240.0
+    upload_probe_timeout_s: float = 10.0
     download_progress_poll_interval_s: float = 0.3
+    # Each progress stream holds a server thread, so it ends after this long
+    # and the browser's EventSource reconnects.
+    download_progress_stream_max_s: float = 15.0
+    download_progress_rate_limit: str = "20 per minute"
     # TTL for the Redis download-progress record. Outlives a normal download so
     # the SSE client (possibly on another gunicorn worker) can read it; expires
     # on its own if a download dies without clearing the key.
@@ -166,12 +175,14 @@ class TubioConfig:
     autocomplete_suggest_url: str = "https://suggestqueries.google.com/complete/search"
     autocomplete_request_timeout_s: float = 3.0
     surprise_mix_entries_per_seed: int = 15
+    # Mixes fetched per request before giving up; each one is a YouTube request.
+    surprise_max_seeds: int = 5
     # Number of Surprise metadata entries kept ready ahead of playback.
     surprise_buffer_size: int = 5
     surprise_grow_batch_size: int = 1
     surprise_playlist_name: str = "Surprise Playlist"
     surprise_playlist_storage_key: str = "__surprise_playlist__"
-    surprise_crc_collision_attempts: int = 100
+    crc_collision_attempts: int = 100
     search_playlist_name: str = "Played from search"
     search_playlist_storage_key: str = "__search_playlist__"
     search_playlist_max_tracks: int = 20
@@ -195,6 +206,10 @@ class TubioConfig:
         "discover-initialize",
         "media-element",
         "media-session-metadata",
+        "offline-clear",
+        "offline-forget",
+        "offline-refresh",
+        "offline-save",
         "playback-request",
         "surprise-payload",
         "surprise-refresh",
@@ -202,12 +217,19 @@ class TubioConfig:
     )
     surprise_cache_claim_ttl_s: int = 3600
     surprise_cache_claim_token_bytes: int = 12
-    surprise_cache_poll_interval_ms: int = 750
+    # Polling must stay within temporary_media_rate_limit.
+    surprise_cache_poll_interval_ms: int = 3000
+    # How long an audio request waits for another request's download of the track.
+    audio_cache_wait_s: float = 30.0
+    audio_cache_wait_poll_s: float = 0.5
     surprise_cache_redis_prefix: str = "nabicat:tubio:cache:"
 
     @property
     def cookie_path(self) -> Path:
         return self._save_data_path() / "cookies.txt"
+
+    def direct_video_limit(self, is_admin: bool) -> timedelta:
+        return self.admin_direct_video_max_length if is_admin else self.direct_video_max_length
 
 
 @dataclass
@@ -307,7 +329,9 @@ class LoftConfig:
     quitefrankli_slug: str = "quitefrankli"
     # A gallery page loads many assets at once.
     asset_rate_limit: str = "20 per second"
-    request_path_prefix: str = "/loft/"
+    gallery_upload_endpoints: frozenset[str] = frozenset(
+        {"loft.new_post", "loft.edit_post", "loft.add_gallery_images"}
+    )
     non_admin_quota_bytes: int = 50 * 1024 * 1024
     admin_quota_bytes: int = 10 * 1024 * 1024 * 1024
     gallery_max_files_per_upload: int = 20
@@ -326,6 +350,7 @@ class LoftConfig:
     gallery_publish_journal_suffix: str = ".json"
     gallery_backup_excluded_names: tuple[str, ...] = (
         ".gallery-upload-staging",
+        ".raw-post-staging",
     )
     gallery_image_max_upload_bytes: int = 100 * 1024 * 1024
     gallery_image_allowed_formats: tuple[str, ...] = (
@@ -347,6 +372,9 @@ class LoftConfig:
     gallery_thumb_quality: int = 75
     gallery_thumb_dirname: str = "thumbs"
     gallery_video_poster_time_s: float = 1.0
+    # Uploads are unpacked and checked here, beside the projects directory so that
+    # moving a finished post into place is atomic.
+    raw_post_staging_dirname: str = ".raw-post-staging"
     # Raw posts may ship an optional cover image at the root of their folder.
     raw_post_cover_filenames: tuple[str, ...] = ("cover.webp", "cover.png", "cover.jpg", "cover.jpeg")
     gallery_video_poster_timeout_s: int = 30
@@ -461,7 +489,22 @@ class FileStoreConfig:
     # Size of the random ID each stored blob gets; fits a signed 64-bit integer.
     blob_id_bits: int = 63
     folder_upload_max_entries: int = 10_000
-    archive_stream_queue_chunks: int = 8
+    # Every user's names share one metadata file, so new paths and the number of
+    # files and folders per user are bounded.
+    path_max_chars: int = 1024
+    path_max_depth: int = 32
+    mime_type_max_chars: int = 127
+    user_max_entries: int = 20_000
+    # General-purpose bit 0 of a zip entry (APPNOTE 4.4.4).
+    zip_encrypted_flag: int = 0x1
+    archive_stream_chunk_bytes: int = 256 * 1024
+    thumbnail_max_px: int = 300
+    thumbnail_jpeg_quality: int = 85
+    # Decoded size limit, applied after JPEGs are reduced while decoding.
+    thumbnail_max_image_pixels: int = 64_000_000
+    thumbnail_formats: tuple[str, ...] = (
+        "AVIF", "BMP", "GIF", "HEIF", "ICO", "JPEG", "MPO", "PNG", "TIFF", "WEBP",
+    )
     thumbnail_load_stagger_ms: int = 200
     thumbnail_load_max_retries: int = 3
     thumbnail_retry_delay_ms: int = 1_000
@@ -721,10 +764,6 @@ class ConfigManager:
         self.qread_stream_max_file_bytes = 256 * 1024
         self.qread_stream_soliton_c = 0.1
         self.qread_stream_soliton_delta = 0.5
-        self.production_sync_excluded_paths = (
-            "backups/",
-            "data/logs/",
-        )
         # Unmatched paths containing these segments are high-confidence
         # vulnerability probes. They receive a direct 404 without generic
         # request lifecycle logs; ordinary unknown URLs remain logged.
@@ -783,7 +822,6 @@ class ConfigManager:
         self.ytdlp_pypi_url = "https://pypi.org/pypi/yt-dlp/json"
         self.ytdlp_update_timeout_s = 10.0
         self.access_denied_redirect_endpoint = "apps"
-        self.elevated_access_denied_message = "You need elevated access to use this app."
         self.admin_access_denied_message = "You need admin access to use this app."
         self.dev_access_denied_api_prefixes = ("/dev/logs", "/dev/map-data")
         self.smtp_port = 587
@@ -807,10 +845,6 @@ class ConfigManager:
         self.loft = LoftConfig()
         self.file_store = FileStoreConfig()
         self.proxy = ProxyConfig()
-
-    @property
-    def project_name(self) -> str:
-        return "nabicat" if not self.debug_mode else "nabicat_debug"
 
     @property
     def save_data_path(self) -> Path:

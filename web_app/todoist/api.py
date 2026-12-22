@@ -604,7 +604,7 @@ def openapi_schema():
                     "authorizationUrl": f"{config.site_url.rstrip('/')}/oauth/authorize",
                     "tokenUrl": f"{config.site_url.rstrip('/')}/oauth/token",
                     "refreshUrl": f"{config.site_url.rstrip('/')}/oauth/token",
-                    "scopes": {read_scope: "Read Todoist goals"},
+                    "scopes": {read_scope: "Read, create, update and complete Todoist goals and log progress on them"},
                 }},
             }},
         },

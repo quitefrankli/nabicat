@@ -77,21 +77,6 @@ class CacheManager {
     }
 
     /**
-     * Start a browser-managed download without buffering the response in memory.
-     * @param {string} url - URL to download
-     * @param {string} filename - Filename for saving
-     * @returns {Promise<void>}
-     */
-    async downloadWithCache(url, filename) {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-    }
-
-    /**
      * Clear entire cache
      */
     async clearCache() {

@@ -112,7 +112,8 @@ def get_redis() -> redis.Redis:
 _LOCK_PREFIX = "nabicat:lock:"
 
 
-def _delete_if_token_owned(client, key: str, token: bytes) -> bool:
+def _if_token_owned(client, key: str, token: bytes, command: str, *args) -> bool:
+    """Atomically run a command on the lock key if it still holds our token."""
     while True:
         with client.pipeline() as pipeline:
             try:
@@ -121,22 +122,7 @@ def _delete_if_token_owned(client, key: str, token: bytes) -> bool:
                     pipeline.unwatch()
                     return False
                 pipeline.multi()
-                pipeline.delete(key)
-                return bool(pipeline.execute()[0])
-            except WatchError:
-                continue
-
-
-def _renew_if_token_owned(client, key: str, token: bytes, ttl_ms: int) -> bool:
-    while True:
-        with client.pipeline() as pipeline:
-            try:
-                pipeline.watch(key)
-                if pipeline.get(key) != token:
-                    pipeline.unwatch()
-                    return False
-                pipeline.multi()
-                pipeline.pexpire(key, ttl_ms)
+                getattr(pipeline, command)(key, *args)
                 return bool(pipeline.execute()[0])
             except WatchError:
                 continue
@@ -195,7 +181,7 @@ def rmw_lock(name: str, timeout_s: float | None = None, blocking_timeout_s: floa
     def renew_while_held() -> None:
         while not renewal_stop.wait(renewal_interval_s):
             try:
-                if not _renew_if_token_owned(client, key, token, ttl_ms):
+                if not _if_token_owned(client, key, token, "pexpire", ttl_ms):
                     ownership_lost.set()
                     return
             except Exception as error:
@@ -227,7 +213,7 @@ def rmw_lock(name: str, timeout_s: float | None = None, blocking_timeout_s: floa
         # Only release if we still own it (our token) — a lock that expired and
         # was re-acquired by another worker must not be deleted by us.
         try:
-            if not _delete_if_token_owned(client, key, token):
+            if not _if_token_owned(client, key, token, "delete"):
                 ownership_lost.set()
         except Exception as error:
             ownership_lost.set()
