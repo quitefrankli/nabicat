@@ -1,7 +1,7 @@
 {% extends "loft_shell.html" %}
 
 {% block page_title %}{% if topic %}{{ topic }} - Loft - NabiCat{% else %}NabiCat{% endif %}{% endblock %}
-{% block meta_description %}{% if topic %}Every {{ topic }} post in the Loft on NabiCat.{% else %}Bits and pieces from the Loft on NabiCat: photos, notes and little experiments.{% endif %}{% endblock %}
+{% block meta_description %}{% if topic %}{{ topic }} posts on NabiCat.{% else %}Photo galleries and projects published on NabiCat.{% endif %}{% endblock %}
 {% block navbar_brand %}{% if topic %}Loft{% else %}NabiCat{% endif %}{% endblock %}
 
 {% block shell_class %}{% if topic %}is-topic{% else %}is-home{% endif %}{% if not pieces %} is-empty{% endif %}{% endblock %}
@@ -13,10 +13,7 @@
      data-gallery-retry-delay-ms="{{ loft_config.gallery_image_retry_delay_ms }}"{% endblock %}
 
 {% block board %}
-<h1 class="loft-board-title">
-    {% if topic %}{{ topic }} <span class="loft-board-subtitle">~ every post, newest first</span>
-    {% elif pieces %}bits &amp; pieces from the loft <span class="loft-board-subtitle">~ tap one to have a look</span>
-    {% else %}nothing pinned here yet{% endif %}
-</h1>
+<h1 class="{{ 'loft-board-title' if topic else 'visually-hidden' }}">{{ topic or 'Loft' }}</h1>
+{% if not pieces %}<p class="loft-board-empty">No pictures yet.</p>{% endif %}
 {% include "loft_pieces.html" %}
 {% endblock %}

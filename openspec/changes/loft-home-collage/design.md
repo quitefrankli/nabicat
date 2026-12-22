@@ -52,7 +52,7 @@ A topic page's pieces come straight from that project's `PostSummary` list, alre
 ### Contents card
 - **Markup:** a `<nav>` holding a list of links. The current page is marked with `aria-current="page"` and a marker-pen highlight. Dotted leaders run between name and count.
 - **Phones:** the card uses a `<details>`/`<summary>` element. It is folded by default and its summary names the current page, so it works without JavaScript and is keyboard-accessible. On desktop, CSS keeps it open and hides the summary's toggle.
-- **New post:** the entry for logged-in users links to `loft.new_post`. Visitors get "pin your own" instead, which links to the create-account page with the new-post page as its return address, so they skip the "Log in required" error. Both account forms carry the return address in a hidden field, so it survives failed attempts, and the links between the two pages keep it too. Anyone's public gallery post can appear in the collage; the owner chose this over limiting it to trusted users.
+- **New post:** the entry for logged-in users links to `loft.new_post`. For visitors it links to the create-account page with the new-post page as its return address, so they skip the "Log in required" error. Both account forms carry the return address in a hidden field, so it survives failed attempts, and the links between the two pages keep it too. Anyone's public gallery post can appear in the collage; the owner chose this over limiting it to trusted users.
 
 ### Separate sign-in and create-account pages
 - **Two pages:** `login.html` and `register.html` extend `auth_base.html` and share the field macros in `auth_fields.html`. One form with two buttons left newcomers facing "Welcome Back" with no sign that they could just make up a username.

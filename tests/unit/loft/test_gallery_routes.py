@@ -114,9 +114,9 @@ class TestGalleryEditRoute:
         new_response = client.get("/loft/new")
         assert b"data-gallery-upload-form" in new_response.data
         assert b"data-gallery-upload-progress" in new_response.data
-        assert b"looping 720p MP4" in new_response.data
-        assert b"Pick an existing topic" in new_response.data
-        assert b"new topic name" in new_response.data
+        assert "5 videos of 5 minutes each" in " ".join(new_response.text.split())
+        assert b"Choose an existing topic" in new_response.data
+        assert b"New topic" in new_response.data
         assert b"Projects" not in new_response.data
 
         response = client.post(

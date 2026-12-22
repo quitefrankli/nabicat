@@ -34,7 +34,7 @@
 
 ## 7. Inviting visitors to post
 
-- [x] 7.1 Show "pin your own" on the contents card to visitors, leading through login or registration to the new-post page, and keep the return address through registration and failed attempts. Verify with an end-to-end test that a newcomer reaches the new-post page and that off-site return addresses are ignored.
+- [x] 7.1 Show "new post" on the contents card to visitors, leading through login or registration to the new-post page, and keep the return address through registration and failed attempts. Verify with an end-to-end test that a newcomer reaches the new-post page and that off-site return addresses are ignored.
 - [x] 7.2 Split signing in and creating an account into two linked pages, with the character rule, password reminder and "Show" button, and keep the username after a rejected registration. Verify with the same end-to-end test, the UI tests that register, and a walkthrough at desktop and 375px widths.
 
 ## Workflow follow-up

@@ -73,7 +73,7 @@ The home collage SHALL show images picked at random on each page load from publi
 
 #### Scenario: No public images
 - **WHEN** no public gallery post has an image
-- **THEN** the front page shows the contents card and a note that nothing has been pinned yet
+- **THEN** the front page shows the contents card and a note that there are no pictures yet
 
 ### Requirement: Opening a post from the scrapbook
 Activating a collage picture or a topic-page piece, by click, tap or keyboard, SHALL open the post it belongs to.

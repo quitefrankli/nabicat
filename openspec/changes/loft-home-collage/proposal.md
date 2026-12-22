@@ -7,13 +7,13 @@ NabiCat's home page is an app launcher with build details, cache controls and ac
 ## What Changes
 
 - **BREAKING** `/` becomes Loft's front page instead of the app launcher. It is a scrapbook-style collage: pictures picked at random from public gallery posts, taped down at uneven angles, with cardboard cutouts dangling from a string. Tapping a picture opens its post.
-- A handwritten "contents" index card is pinned on the collage. It lists "everything" and each topic with its post count, and a "new post" entry, which for visitors is an invitation to "pin your own".
+- A handwritten "contents" index card is pinned on the collage. It lists "everything" and each topic with its post count, and a "new post" entry, which leads visitors to create an account first.
 - **BREAKING** Choosing a topic opens `/loft/<topic>/`, the same scrapbook showing every post of that topic the viewer may see, newest first. Posts without a cover appear as handwritten note cards. This address used to jump to the topic's first post.
 - **BREAKING** The Loft card list is removed. `/loft` redirects to `/`. Post pages stay under `/loft/<topic>/<post>/`.
 - Post, new-post and edit pages sit on the same scrapbook board, with the contents card in place of the folder-tree sidebar, so moving from the collage to a post keeps one look. On post and edit pages the card marks the post's topic.
 - Phones get their own collage layout with fewer pictures, and the contents card stays folded until opened.
 - The app launcher, with build version, cache controls and account links, moves to `/apps`. The front page links to no app.
-- Signing in and creating an account become two pages that link to each other. "Pin your own" opens the second.
+- Signing in and creating an account become two pages that link to each other. For visitors, "new post" opens the second.
 - Logging in without a return address and being refused access to an app now lead to `/apps` instead of `/`. Logging out and deleting an account still lead to `/`.
 - Every app keeps its own address. A shared link still opens the app, after logging in if needed.
 

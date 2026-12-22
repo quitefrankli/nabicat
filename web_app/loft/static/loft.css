@@ -175,10 +175,12 @@
     font-weight: 700;
     line-height: 1.1;
     color: var(--loft-ink);
-    text-align: center;
 }
-.loft-board-subtitle {
-    font-weight: 500;
+.loft-board-empty {
+    margin: 0;
+    padding: 4rem 1rem;
+    color: var(--loft-ink);
+    text-align: center;
 }
 .loft-pieces {
     margin: 0;
@@ -269,7 +271,7 @@
 
 /* Front page: pieces pinned in hand-placed slots, sized by the board. */
 .is-home:not(.is-empty) .loft-board {
-    aspect-ratio: 1000 / 590;
+    aspect-ratio: 1000 / 530;
 }
 .is-home .loft-pieces {
     position: absolute;
@@ -281,24 +283,15 @@
     top: calc(var(--y) * 1%);
     width: calc(var(--w) * 1%);
 }
-.is-home:not(.is-empty) .loft-board-title {
-    position: absolute;
-    right: 0;
-    bottom: 0.25rem;
-    left: 0;
-}
-.is-empty .loft-board-title {
-    padding: 4rem 1rem;
-}
-.is-home .loft-piece:nth-child(1) { --x: 1; --y: 11; --w: 17; --r: -5deg; z-index: 3; }
-.is-home .loft-piece:nth-child(2) { --x: 20.5; --y: 6; --w: 16; --r: 4deg; z-index: 6; }
-.is-home .loft-piece:nth-child(3) { --x: 40; --y: 12; --w: 18; --r: -2deg; z-index: 2; }
-.is-home .loft-piece:nth-child(4) { --x: 61; --y: 7; --w: 17; --r: 5deg; z-index: 5; }
-.is-home .loft-piece:nth-child(5) { --x: 81; --y: 11; --w: 17; --r: -4deg; z-index: 4; }
-.is-home .loft-piece:nth-child(6) { --x: 8; --y: 48; --w: 17; --r: 3deg; z-index: 7; }
-.is-home .loft-piece:nth-child(7) { --x: 29; --y: 44; --w: 16; --r: -5deg; z-index: 8; }
-.is-home .loft-piece:nth-child(8) { --x: 49; --y: 49; --w: 18; --r: 2deg; z-index: 6; }
-.is-home .loft-piece:nth-child(9) { --x: 71; --y: 45; --w: 17; --r: -3deg; z-index: 9; }
+.is-home .loft-piece:nth-child(1) { --x: 1; --y: 13; --w: 17; --r: -5deg; z-index: 3; }
+.is-home .loft-piece:nth-child(2) { --x: 20.5; --y: 9; --w: 16; --r: 4deg; z-index: 6; }
+.is-home .loft-piece:nth-child(3) { --x: 40; --y: 14; --w: 18; --r: -2deg; z-index: 2; }
+.is-home .loft-piece:nth-child(4) { --x: 61; --y: 10; --w: 17; --r: 5deg; z-index: 5; }
+.is-home .loft-piece:nth-child(5) { --x: 81; --y: 13; --w: 17; --r: -4deg; z-index: 4; }
+.is-home .loft-piece:nth-child(6) { --x: 8; --y: 56; --w: 17; --r: 3deg; z-index: 7; }
+.is-home .loft-piece:nth-child(7) { --x: 29; --y: 53; --w: 16; --r: -5deg; z-index: 8; }
+.is-home .loft-piece:nth-child(8) { --x: 49; --y: 57; --w: 18; --r: 2deg; z-index: 6; }
+.is-home .loft-piece:nth-child(9) { --x: 71; --y: 54; --w: 17; --r: -3deg; z-index: 9; }
 
 /* Below the front page the board starts under the hanging cutouts. */
 .loft-scrapbook:not(.is-home) .loft-board {
@@ -308,7 +301,6 @@
 /* Topic pages: every post, in wrapping rows that fit any number of pieces. */
 .is-topic .loft-board-title {
     margin-bottom: 1.75rem;
-    text-align: left;
 }
 .is-topic .loft-pieces {
     display: flex;
@@ -410,7 +402,7 @@
         display: inline-block;
     }
     .is-home:not(.is-empty) .loft-board {
-        aspect-ratio: 390 / 680;
+        aspect-ratio: 390 / 630;
     }
     .is-home .loft-piece-wide-only {
         display: none;
@@ -799,21 +791,8 @@ body.loft-viewer-active {
     font-size: 0.9rem;
     margin-bottom: 1.5rem;
 }
-.loft-form-note {
-    background: rgba(135, 168, 120, 0.12);
-    border-left: 3px solid var(--hw-sage);
-    color: var(--hw-text-secondary);
-    padding: 0.75rem 1rem;
-    border-radius: var(--hw-radius-sm);
-    margin: 1rem 0 1.5rem;
-    font-size: 0.92rem;
-    display: flex;
-    gap: 0.5rem;
-    align-items: flex-start;
-}
-.loft-form-note i {
-    color: var(--hw-sage-dark);
-    margin-top: 0.15rem;
+.loft-form-title + .loft-form {
+    margin-top: 1.25rem;
 }
 .loft-form {
     display: flex;

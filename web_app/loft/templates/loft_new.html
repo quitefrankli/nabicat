@@ -4,12 +4,6 @@
 <div class="loft-sheet loft-form-sheet">
     <h1 class="loft-form-title">New gallery</h1>
 
-    <p class="loft-form-note">
-        <i class="bi bi-info-circle"></i>
-        Don't worry about getting it perfect — you can edit or delete
-        your post anytime after creating it.
-    </p>
-
     <form id="loft-new-post-form" method="post" action="{{ url_for('.new_post') }}"
           data-gallery-upload-form
           enctype="multipart/form-data" class="loft-form">
@@ -17,16 +11,16 @@
 
         <div class="loft-field">
             <label class="loft-label">Topic</label>
-            <div class="loft-field-hint">Pick an existing topic <strong>or</strong> name a new one — not both.</div>
+            <div class="loft-field-hint">Choose an existing topic or enter a new one.</div>
             <select id="project-existing" name="project_existing" class="loft-input">
-                <option value="">— choose existing —</option>
+                <option value="">Existing topics</option>
                 {% for project in posts_by_project %}
                 <option value="{{ project.name }}">{{ project.name }}</option>
                 {% endfor %}
             </select>
             <div class="loft-project-or">or</div>
             <input id="project-new" type="text" name="project_new" class="loft-input"
-                   placeholder="new topic name" maxlength="64">
+                   placeholder="New topic" maxlength="64">
         </div>
 
         <div class="loft-field">
@@ -43,12 +37,9 @@
             <label class="loft-label">Media</label>
             <input type="file" name="files" multiple accept="image/*,video/*" class="loft-input">
             <div class="loft-field-hint">
-                JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC, and AVIF images are saved
-                as display-size WebP using the first frame. Upload up to
-                {{ loft_config.gallery_max_files_per_upload }} items at once,
-                with {{ loft_config.gallery_max_videos_per_upload }} videos up to
-                {{ loft_config.gallery_video_max_duration_s }} seconds; video is
-                converted to looping {{ loft_config.gallery_video_max_height_px }}p MP4.
+                Up to {{ loft_config.gallery_max_files_per_upload }} files at once, including up to
+                {{ loft_config.gallery_max_videos_per_upload }} videos of {{ loft_config.gallery_video_max_duration_s // 60 }} minutes each.
+                Animated images keep only their first frame.
             </div>
         </div>
 
