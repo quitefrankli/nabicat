@@ -1,0 +1,57 @@
+{% extends "root_base.html" %}
+
+{% block page_title %}Your account - NabiCat{% endblock %}
+{% block meta_description %}Manage your NabiCat account.{% endblock %}
+{% block robots_meta %}<meta name="robots" content="noindex">{% endblock %}
+
+{% block content %}
+<div class="account-page">
+  <header class="account-header">
+    <i class="bi bi-person-circle account-avatar" aria-hidden="true"></i>
+    <div class="account-identity">
+      <h1 class="text-forest">{{ current_user.id }}</h1>
+      <p class="text-muted mb-0">{{ 'Admin' if current_user.is_admin else 'Member' }}</p>
+    </div>
+  </header>
+
+  <div class="card border-0 shadow-soft">
+    <section class="account-section">
+      <div>
+        <h2>Session</h2>
+        <p>Sign out of NabiCat in this browser.</p>
+      </div>
+      <form action="{{ url_for('account_api.logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i>Logout</button>
+      </form>
+    </section>
+
+    <section class="account-section">
+      <div>
+        <h2>Password</h2>
+        <p>Changing it signs you out on your other devices.</p>
+      </div>
+      <a class="btn btn-outline-secondary" href="{{ url_for('account_api.change_password') }}"><i class="bi bi-key me-2" aria-hidden="true"></i>Change password</a>
+    </section>
+
+    <section class="account-section">
+      <div>
+        <h2>ChatGPT access</h2>
+        <p>Disconnect ChatGPT if you let it use your goals. You can connect it again later.</p>
+      </div>
+      <form action="{{ url_for('account_api.revoke_oauth') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-shield-x me-2" aria-hidden="true"></i>Revoke access</button>
+      </form>
+    </section>
+
+    <section class="account-section">
+      <div>
+        <h2>Delete account</h2>
+        <p>Permanently remove your account and its data. You'll be asked for your password.</p>
+      </div>
+      <a class="btn btn-outline-danger" href="{{ url_for('account_api.delete_account') }}"><i class="bi bi-trash3 me-2" aria-hidden="true"></i>Delete account</a>
+    </section>
+  </div>
+</div>
+{% endblock %}

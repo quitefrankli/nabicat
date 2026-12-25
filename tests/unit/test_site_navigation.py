@@ -1,12 +1,16 @@
 from urllib.parse import parse_qs, urlparse
 
+from bs4 import BeautifulSoup
+
 from web_app.data_interface import DataInterface
 
 
-def _add_user(username: str, password: str) -> None:
+def _add_user(username: str, password: str, is_admin: bool = False) -> None:
     di = DataInterface()
+    user = di.generate_new_user(username, password)
+    user.is_admin = is_admin
     with di.edit_users() as users:
-        users.add(di.generate_new_user(username, password))
+        users.add(user)
 
 
 def test_shared_app_link_survives_login_and_account_actions_land_on_the_right_page(client):
@@ -60,3 +64,35 @@ def test_visitor_pinning_their_own_post_signs_up_and_reaches_the_new_post_page(c
 
     off_site = client.post("/account/register", data={"username": "other", "password": "pw", "next": "//evil.com"})
     assert off_site.headers["Location"] == "/apps"
+
+
+def test_navbar_leads_to_the_account_page_and_links_only_admins_to_apps(client):
+    _add_user("friend", "pw")
+    _add_user("boss", "pw", is_admin=True)
+
+    def soup(path):
+        return BeautifulSoup(client.get(path).text, "html.parser")
+
+    visitor = soup("/").select_one("nav.navbar")
+    assert visitor.select_one('a[href="/account/login"]')
+    assert not visitor.select('a[href="/apps"], a[href="/accounts"]')
+
+    login_url = client.get("/accounts").headers["Location"]
+    assert parse_qs(urlparse(login_url).query)["next"] == ["/accounts"]
+
+    for username, role, sees_apps in (("friend", "Member", False), ("boss", "Admin", True)):
+        login = client.post("/account/login", data={"username": username, "password": "pw", "next": "/accounts"})
+        assert login.headers["Location"] == "/accounts"
+        nav = soup("/").select_one("nav.navbar")
+        assert username in nav.select_one('a[href="/accounts"]').text
+        assert not nav.select('form, a[href="/account/login"]')
+        assert bool(nav.select('a[href="/apps"]')) is sees_apps
+        assert soup("/apps").select_one('a[href="/accounts"]')
+
+        account = soup("/accounts").main
+        assert account.h1.text == username and role in account.header.text
+        assert account.select_one('a[href="/account/delete"]')
+        logout, revoke = (form["action"] for form in account.select("form"))
+        assert client.post(revoke).headers["Location"] == "/accounts"
+        assert client.post(logout).headers["Location"] == "/?clear_cache=1"
+        assert soup("/").select_one('nav a[href="/account/login"]')

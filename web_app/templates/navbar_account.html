@@ -1,0 +1,14 @@
+{# Who is signed in, linking to their account page. Pages opt in through root_base's `navbar_account` block. #}
+<div class="navbar-account">
+  {% if current_user.is_authenticated %}
+  {% if current_user.is_admin %}
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('apps') }}"><i class="bi bi-grid-fill me-1 d-none d-md-inline" aria-hidden="true"></i>Apps</a>
+  {% endif %}
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('accounts') }}" title="Account: {{ current_user.id }}">
+    <i class="bi bi-person-circle navbar-account-icon" aria-hidden="true"></i><span class="visually-hidden">Account:</span>
+    <span class="navbar-account-name">{{ current_user.id }}</span>
+  </a>
+  {% else %}
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('account_api.login') }}">Login</a>
+  {% endif %}
+</div>

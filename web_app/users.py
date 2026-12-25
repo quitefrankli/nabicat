@@ -10,6 +10,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from web_app.config import ConfigManager
 
+# app_user_folder_pattern does not allow this in a folder name.
+_SESSION_VERSION_SEPARATOR = ":"
+
 
 class User(BaseModel):
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
@@ -19,6 +22,8 @@ class User(BaseModel):
     folder: str = ""
     is_admin: bool = False
     is_elevated: bool = False
+    # Raised to end every existing browser session (see get_id).
+    session_version: int = 0
 
     def __init__(
         self,
@@ -55,8 +60,11 @@ class User(BaseModel):
 
     def get_id(self) -> str:
         """Identify login sessions by the account's unique folder, not its username:
-        a username can be registered again after its account is deleted."""
-        return self.folder
+        a username can be registered again after its account is deleted. Raising
+        session_version changes the identity, which ends every existing session."""
+        if not self.session_version:
+            return self.folder
+        return f"{self.folder}{_SESSION_VERSION_SEPARATOR}{self.session_version}"
 
     @property
     def is_authenticated(self) -> bool:
@@ -76,6 +84,11 @@ class User(BaseModel):
             f"{config.password_hash_prefix}"
             f"{generate_password_hash(password, method=config.password_hash_method)}"
         )
+
+    def change_password(self, password: str) -> None:
+        """Set a new password and end every existing browser session."""
+        self.set_password(password)
+        self.session_version += 1
 
     def verify_password(self, password: str) -> bool:
         prefix = ConfigManager().password_hash_prefix

@@ -72,11 +72,12 @@ def test_navbar_present(logged_in_page):
     expect(logged_in_page.locator("nav button:has-text('Logout')")).to_have_count(0)
 
 
-def test_account_links_on_launcher(logged_in_page):
-    """Logout and the other account actions live below the app grid."""
-    links = logged_in_page.locator(".home-account-links")
-    expect(links.locator("button", has_text="Logout")).to_be_visible()
-    expect(links.locator("a", has_text="Delete account")).to_be_visible()
+def test_launcher_leads_to_the_account_page(logged_in_page):
+    """Logout and the other account actions live on the account page."""
+    logged_in_page.click(".home-account-links a:has-text('Your account')")
+    expect(logged_in_page.locator("h1")).to_have_text("admin")
+    expect(logged_in_page.locator("button", has_text="Logout")).to_be_visible()
+    expect(logged_in_page.locator("a", has_text="Delete account")).to_be_visible()
 
 
 def test_hamburger_only_on_pages_with_nav_items(logged_in_page, test_server):

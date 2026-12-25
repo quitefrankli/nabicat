@@ -18,24 +18,24 @@
 </div>
 {% endmacro %}
 
-{% macro password_field(label, autocomplete, hint='') %}
+{% macro password_field(label, autocomplete, hint='', name='password') %}
 <div class="mb-4">
-  <label for="password" class="form-label d-flex align-items-center gap-2">
+  <label for="{{ name }}" class="form-label d-flex align-items-center gap-2">
     <i class="bi bi-lock text-muted"></i>
     {{ label }}
   </label>
   <div class="auth-password">
     <input type="password"
            class="form-control form-control-lg"
-           id="password"
-           name="password"
+           id="{{ name }}"
+           name="{{ name }}"
            autocomplete="{{ autocomplete }}"
-           {% if hint %}aria-describedby="password-hint"{% endif %}
+           {% if hint %}aria-describedby="{{ name }}-hint"{% endif %}
            required>
-    <button type="button" class="auth-password-toggle" data-show-password="password">
+    <button type="button" class="auth-password-toggle" data-show-password="{{ name }}">
       <span data-show-password-label>Show</span><span class="visually-hidden"> password</span>
     </button>
   </div>
-  {% if hint %}<div id="password-hint" class="form-text">{{ hint }}</div>{% endif %}
+  {% if hint %}<div id="{{ name }}-hint" class="form-text">{{ hint }}</div>{% endif %}
 </div>
 {% endmacro %}

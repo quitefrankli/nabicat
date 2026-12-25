@@ -175,6 +175,11 @@ def apps():
     )
 
 
+@flask_login.login_required
+def accounts():
+    return render_template('accounts.html')
+
+
 def home():
     return render_scrapbook()
 
@@ -271,6 +276,7 @@ def register_web_routes(app):
     app.context_processor(inject_app_name)
     app.add_url_rule("/", view_func=home)
     app.add_url_rule("/apps", view_func=apps)
+    app.add_url_rule("/accounts", view_func=accounts)
     app.add_url_rule("/privacy", view_func=privacy)
     app.add_url_rule("/service-worker.js", view_func=service_worker)
     app.add_url_rule("/sitemap.xml", view_func=sitemap)

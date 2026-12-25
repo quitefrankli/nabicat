@@ -69,9 +69,11 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
     assert "draft.webp" not in visitor_page and "hidden.webp" not in visitor_page
     assert _contents_entry("cats", 2) in visitor_page
     assert "secrets" not in visitor_page
-    # Besides Loft pages, visitors get one link: the invitation to post.
+    # Besides Loft pages, visitors get the navbar's login and the invitation to post.
     invitation = "/account/register?next=/loft/new"
-    assert [href for href in _link_targets(visitor_page) if href != "/" and not href.startswith("/loft/")] == [invitation]
+    assert [href for href in _link_targets(visitor_page) if href != "/" and not href.startswith("/loft/")] == [
+        "/account/login", invitation,
+    ]
     assert client.get("/loft/secrets/").status_code == 404
 
     admin = auth_loader(User(username="admin", password="pw", folder="admin", is_admin=True))
@@ -83,7 +85,10 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
     assert _contents_entry("secrets", 1) in admin_page
     assert 'href="/loft/new"' in admin_page
     assert invitation not in admin_page
-    assert all(href == "/" or href.startswith("/loft/") for href in _link_targets(admin_page))
+    # Admins get the launcher and their account page, but no individual app.
+    assert [href for href in _link_targets(admin_page) if href != "/" and not href.startswith("/loft/")] == [
+        "/apps", "/accounts",
+    ]
 
     topic_page = client.get("/loft/secrets/").get_data(as_text=True)
     assert 'href="/loft/secrets/" aria-current="page"' in topic_page

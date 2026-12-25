@@ -5,6 +5,7 @@
 
 {% block subapp_index_url %}{{ url_for('home') }}{% endblock %}
 {% block navbar_brand %}Loft{% endblock %}
+{% block navbar_account %}{% include "navbar_account.html" %}{% endblock %}
 
 {% block scripts %}
 <link rel="stylesheet" href="{{ url_for('loft.static', filename='loft.css') }}">

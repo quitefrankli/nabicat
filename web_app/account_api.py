@@ -96,7 +96,51 @@ def revoke_oauth():
     revoke_user_tokens(user_id)
     log_event("account", "account.oauth_revoked", user=user_id)
     flask.flash('ChatGPT access has been revoked', category='info')
-    return flask.redirect(flask.url_for('apps'))
+    return flask.redirect(flask.url_for('accounts'))
+
+def _reject_password_change(user_id: str, reason: str, message: str):
+    log_event(
+        "account",
+        "account.password_change_rejected",
+        level=logging.WARNING,
+        user=user_id,
+        reason=reason,
+    )
+    flask.flash(message, category='error')
+    return render_template('account_password.html'), 400
+
+@account_api.route('/password', methods=["GET", "POST"])
+@flask_login.login_required
+@limiter.limit(lambda: ConfigManager().rate_limits.account_password, methods=["POST"])
+def change_password():
+    if request.method == "GET":
+        return render_template('account_password.html')
+
+    user_id = flask_login.current_user.id
+    new_password = request.form.get('new_password', '')
+    if not _VISIBLE_ASCII.fullmatch(new_password):
+        return _reject_password_change(
+            user_id, "invalid_characters",
+            "The new password can't be empty or contain spaces or accented letters",
+        )
+    try:
+        if verify_password_attempt(user_id, request.form.get('current_password', '')) is None:
+            return _reject_password_change(user_id, "invalid_password", 'Current password is incorrect')
+    except TooManyPasswordAttempts:
+        return _reject_password_change(
+            user_id, "too_many_attempts", 'Too many failed attempts. Please try again later.'
+        )
+
+    with DataInterface().edit_users() as users:
+        user = users.get(user_id)
+        if user is None:
+            return _reject_password_change(user_id, "not_found", 'Account not found')
+        user.change_password(new_password)
+    # The change ended every session, so start a new one here.
+    flask_login.login_user(user, remember=True)
+    log_event("account", "account.password_changed", user=user_id)
+    flask.flash('Password changed. Your other devices have been signed out.', category='success')
+    return flask.redirect(flask.url_for('accounts'))
 
 def _reject_password(user_id: str, reason: str, message: str):
     log_event(

@@ -5,7 +5,7 @@
 #filePreviewModal .modal-body { overflow: auto; min-height: 0; }
 #filePreviewStatus { color: var(--hw-text-secondary); }
 #filePreviewStatus:empty { display: none; }
-#filePreviewContent pre {
+#filePreviewContent > pre {
   margin: 0;
   padding: 1rem;
   max-height: 65vh;
@@ -17,13 +17,32 @@
   background: var(--hw-bg-secondary);
   border-radius: var(--hw-radius-sm);
 }
-#filePreviewContent img, #filePreviewContent video {
+#filePreviewContent > img, #filePreviewContent > video {
   display: block;
   max-width: 100%;
   max-height: 65vh;
   margin: auto;
   object-fit: contain;
 }
+.markdown-preview { max-width: 50rem; margin: auto; overflow-wrap: break-word; color: var(--hw-text-primary); }
+.markdown-preview > :first-child { margin-top: 0; }
+.markdown-preview :is(h1, h2, h3, h4, h5, h6) { margin: 1.5rem 0 .75rem; }
+.markdown-preview h1 { font-size: 1.9rem; }
+.markdown-preview h2 { font-size: 1.5rem; }
+.markdown-preview h3 { font-size: 1.25rem; }
+.markdown-preview :is(h4, h5, h6) { font-size: 1.05rem; }
+.markdown-preview :is(h1, h2) { padding-bottom: .3rem; border-bottom: 1px solid var(--hw-border); }
+.markdown-preview img { max-width: 100%; height: auto; }
+.markdown-preview :is(pre, code) { font-family: 'SF Mono', monospace; color: var(--hw-text-primary); background: var(--hw-bg-secondary); border-radius: var(--hw-radius-sm); }
+.markdown-preview code { padding: .1rem .35rem; }
+.markdown-preview pre { padding: 1rem; overflow: auto; }
+.markdown-preview pre code { padding: 0; }
+.markdown-preview blockquote { padding-left: 1rem; border-left: 4px solid var(--hw-sage-light); color: var(--hw-text-secondary); }
+.markdown-preview table { display: block; width: max-content; max-width: 100%; margin-bottom: 1rem; overflow-x: auto; }
+.markdown-preview :is(th, td) { padding: .4rem .75rem; border: 1px solid var(--hw-border); }
+.markdown-preview th { background: var(--hw-bg-secondary); }
+.markdown-preview .task-list-item { list-style: none; }
+.markdown-preview .task-list-item-checkbox { margin: 0 .4rem 0 -1.4rem; }
 #filePreviewContent audio { width: 100%; }
 #filePreviewContent [hidden] { display: none; }
 @media (max-width: 768px) {

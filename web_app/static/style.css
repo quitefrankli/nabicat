@@ -218,6 +218,34 @@ h6 {
   box-shadow: 0 0 0 3px rgba(135, 168, 120, 0.3);
 }
 
+.navbar-account {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.navbar-account .btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.25rem 0.75rem;
+}
+
+.navbar-account-icon {
+  margin-right: 0.4rem;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.navbar-account-name {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
 /* ============================================
    Buttons - Honeydew Style
    ============================================ */
@@ -712,9 +740,58 @@ h6 {
   color: var(--hw-forest);
 }
 
-.home-account-link-danger:hover,
-.home-account-link-danger:focus-visible {
-  color: var(--hw-coral);
+.account-page {
+  max-width: 44rem;
+  margin: 2rem auto;
+}
+
+.account-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.account-avatar {
+  font-size: 3.5rem;
+  line-height: 1;
+  color: var(--hw-sage);
+}
+
+.account-identity {
+  min-width: 0;
+}
+
+.account-identity h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+.account-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.account-section + .account-section {
+  border-top: 1px solid var(--hw-border);
+}
+
+.account-section h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.1rem;
+}
+
+.account-section p {
+  margin: 0;
+  color: var(--hw-text-secondary);
+}
+
+.account-section .btn {
+  white-space: nowrap;
 }
 
 .app-icon-simulations {
@@ -982,6 +1059,27 @@ h6 {
   .navbar {
     border-radius: var(--hw-radius-md);
     padding: 0.35rem 0.6rem !important;
+  }
+
+  .navbar-account {
+    gap: 0.2rem;
+  }
+
+  .navbar-account .btn {
+    padding-inline: 0.4rem;
+  }
+
+  .navbar-account-name {
+    max-width: 4.75rem;
+  }
+
+  .account-section {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .account-section .btn {
+    width: 100%;
   }
 
   .card {

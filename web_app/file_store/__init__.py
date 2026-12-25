@@ -18,6 +18,7 @@ from web_app.auth import limiter
 from web_app.config import ConfigManager
 from web_app.encryption.routes import require_unlocked_blueprint
 from web_app.file_store.data_interface import DataInterface, FileMetadata, format_file_size
+from web_app.file_store.markdown import render_markdown
 from web_app.logging_utils import log_event
 
 
@@ -267,12 +268,16 @@ def preview_file(filename: str):
     if kind is None:
         abort(415)
 
-    if kind == 'text':
+    if kind in ('text', 'markdown'):
         limit = ConfigManager().file_store.text_preview_max_bytes
         with data_interface.open_blob(file) as source:
             content = source.read(limit + 1)
         truncated = len(content) > limit
-        response = Response(content[:limit].decode('utf-8-sig', errors='replace'), mimetype='text/plain')
+        text = content[:limit].decode('utf-8-sig', errors='replace')
+        if kind == 'markdown':
+            response = Response(render_markdown(text), mimetype='text/html')
+        else:
+            response = Response(text, mimetype='text/plain')
         response.headers['X-Preview-Truncated'] = str(truncated).lower()
         response.headers.set('Content-Disposition', 'inline', filename=PurePosixPath(filename).name)
         response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"

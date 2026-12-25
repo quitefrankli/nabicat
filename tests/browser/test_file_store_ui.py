@@ -8,6 +8,7 @@ from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 from playwright.sync_api import expect
 
 from web_app.config import ConfigManager
+from web_app.file_store import _preview_kind
 
 
 @pytest.fixture
@@ -21,7 +22,7 @@ def file_store_page(page):
     def url_for(endpoint, **kwargs):
         path = ("/file_store/thumb/" if endpoint == ".thumbnail" else "/file_store/image/") + kwargs.pop("filename", "")
         return path + "?" + urlencode({key: value for key, value in kwargs.items() if key != "filename"})
-    env.globals.update(url_for=url_for, csrf_token=lambda: "test")
+    env.globals.update(url_for=url_for, csrf_token=lambda: "test", preview_kind=_preview_kind)
     name = "holiday-photographs-with-a-very-long-unbroken-filename" * 3 + ".jpg"
     file = dict(name=name, path=name, mime_type="image/jpeg", size_formatted="1 MB", kind="file")
     def open_page(mode, count=1, scope="user-a", version=1):

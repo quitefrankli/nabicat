@@ -120,6 +120,35 @@ def test_list_previews_and_inline_content(client, auth_mock, data_interface, fil
         assert 'id="filePreviewModal"' not in grid.text
 
 
+def test_markdown_preview_renders_formatting_but_no_active_content(client, auth_mock, data_interface):
+    from bs4 import BeautifulSoup
+
+    source = (
+        '# Trip\n\n**Pack** ~~nothing~~ light\n\n- [x] tickets\n- [ ] socks\n\n'
+        '| Day | Place |\n| --- | --- |\n| 1 | Kyōto |\n\n```python\nprint("<b>")\n```\n\n'
+        '![map](images/map.png) https://example.com\n\n'
+        '<script>alert(1)</script>\n\n<img src=x onerror=alert(1)> [bad](javascript:alert(1))\n'
+    )
+    data_interface.save_file(FileStorage(io.BytesIO(source.encode()), 'TRIP.MD'), auth_mock)
+    with client.session_transaction() as session:
+        session['_user_id'] = auth_mock.get_id()
+    with patch('web_app.file_store.DataInterface', return_value=data_interface):
+        listing = BeautifulSoup(client.get('/file_store/').text, 'html.parser')
+        button = listing.select_one('.file-preview-button')
+        assert button['data-preview-kind'] == 'markdown'
+        response = client.get(button['href'])
+    assert response.mimetype == 'text/html'
+    assert 'sandbox' in response.headers['Content-Security-Policy']
+    page = BeautifulSoup(response.text, 'html.parser')
+    assert page.h1.text == 'Trip' and page.strong.text == 'Pack' and page.s.text == 'nothing'
+    assert [box.has_attr('checked') for box in page.select('input[type=checkbox][disabled]')] == [True, False]
+    assert [cell.text for cell in page.select('td')] == ['1', 'Kyōto']
+    assert page.select_one('pre code').text == 'print("<b>")\n'
+    assert [image['src'] for image in page.select('img')] == ['images/map.png']
+    assert [link['href'] for link in page.select('a')] == ['https://example.com']
+    assert page.script is None
+
+
 def test_preview_limits_allowlist_and_user_isolation(client, auth_mock, data_interface, test_user2, monkeypatch):
     from bs4 import BeautifulSoup
 

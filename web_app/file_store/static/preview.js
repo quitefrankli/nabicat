@@ -18,6 +18,34 @@ document.addEventListener('DOMContentLoaded', () => {
         content.replaceChildren();
     }
 
+    function plainText(text) {
+        const pre = document.createElement('pre');
+        pre.textContent = text;
+        return pre;
+    }
+
+    // The server escapes raw HTML in the source, so the markup is safe to insert.
+    function renderedMarkdown(html, fileUrl) {
+        const article = document.createElement('article');
+        article.className = 'markdown-preview';
+        // Parsed in an inert document so images load only once their URLs are resolved.
+        article.append(...new DOMParser().parseFromString(html, 'text/html').body.childNodes);
+        // Relative addresses point at files next to this one, not at this page.
+        article.querySelectorAll('img[src]').forEach((image) => {
+            image.src = resolveUrl(image.getAttribute('src'), fileUrl);
+        });
+        article.querySelectorAll('a[href]:not([href^="#"])').forEach((link) => {
+            link.href = resolveUrl(link.getAttribute('href'), fileUrl);
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+        });
+        return article;
+    }
+
+    function resolveUrl(address, base) {
+        return URL.canParse(address, base) ? new URL(address, base).href : address;
+    }
+
     modalElement.addEventListener('hide.bs.modal', clearPreview);
     document.querySelectorAll('.file-preview-button').forEach((button) => {
         if (button.dataset.previewKind === 'pdf') return;
@@ -33,17 +61,18 @@ document.addEventListener('DOMContentLoaded', () => {
             status.textContent = 'Loading preview…';
             modal.show();
 
-            if (kind === 'text') {
+            if (kind === 'text' || kind === 'markdown') {
                 try {
                     const response = await fetch(button.href, {signal});
-                    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/plain')) {
+                    // A redirect means the login page, not the file.
+                    if (!response.ok || response.redirected) {
                         throw new Error('Preview unavailable');
                     }
                     const text = await response.text();
                     if (signal.aborted) return;
-                    const pre = document.createElement('pre');
-                    pre.textContent = text;
-                    content.replaceChildren(pre);
+                    content.replaceChildren(
+                        kind === 'markdown' ? renderedMarkdown(text, button.href) : plainText(text),
+                    );
                     status.textContent = response.headers.get('X-Preview-Truncated') === 'true'
                         ? 'Showing the beginning of this file. Download it to read the full contents.' : '';
                 } catch (error) {

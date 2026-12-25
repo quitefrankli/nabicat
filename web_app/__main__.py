@@ -4,7 +4,7 @@ from werkzeug.serving import is_running_from_reloader
 
 from web_app.app import app
 from web_app.config import ConfigManager
-from web_app.encryption import keyholder
+from web_app.encryption import debug_keyholder
 from web_app.logging_utils import configure_logging, log_event
 from web_app.redis_client import ensure_local_redis
 
@@ -21,6 +21,10 @@ def cli_start(
     app.secret_key = cfg.flask_secret_key
     app.config["SESSION_COOKIE_NAME"] = cfg.flask_session_cookie_name
 
+    if debug:
+        # The debug server is opened over plain HTTP, where browsers drop Secure cookies.
+        app.config.update(SESSION_COOKIE_SECURE=False, REMEMBER_COOKIE_SECURE=False)
+
     ensure_local_redis()
 
     mode = "debug" if debug else "development"
@@ -28,7 +32,7 @@ def cli_start(
         log_event("system", "server.started", mode=mode)
     if debug and is_running_from_reloader():
         # Only the serving child needs it; production runs nabicat-keyholder.service.
-        keyholder.start(cfg.encryption.socket_path, cfg.encryption.keyring_path)
+        debug_keyholder.start_unlocked()
     # Under --debug, Werkzeug's reloader re-execs this whole module in a child
     # process, so everything from here up runs twice: once in the supervising
     # parent and once in the serving child (WERKZEUG_RUN_MAIN=true). The parent

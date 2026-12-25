@@ -23,6 +23,7 @@ class RateLimitConfig:
     login: str = "10 per minute"
     register: str = "5 per hour"
     account_delete: str = "5 per minute"
+    account_password: str = "5 per minute"
     api_token: str = "5 per minute"
     api_handshake: str = "10 per minute"
     oauth_token: str = "10 per minute"
@@ -175,6 +176,8 @@ class EncryptionConfig:
     production_socket_path: Path = Path("/run/nabicat-keyholder/keyholder.sock")
     # Relative to the debug data root's parent, beside (not inside) the data directory.
     debug_socket_relative_path: str = "run/keyholder.sock"
+    # Not a secret: lets the debug server unlock its own data without asking.
+    debug_passphrase: str = "nabicat debug data"
     socket_dir_mode: int = 0o700
     socket_file_mode: int = 0o600
     keyring_filename: str = "keyring.json"
@@ -407,9 +410,10 @@ class FileStoreConfig:
     preview_extensions: dict[str, tuple[str, ...]] = field(default_factory=lambda: {
         'pdf': ('.pdf',),
         'text': (
-            '.txt', '.log', '.md', '.csv', '.tsv', '.json', '.yaml', '.yml',
+            '.txt', '.log', '.csv', '.tsv', '.json', '.yaml', '.yml',
             '.toml', '.ini', '.xml', '.py', '.js', '.ts', '.css', '.sh', '.sql',
         ),
+        'markdown': ('.md', '.markdown'),
         'image': ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif'),
         'audio': ('.mp3', '.wav', '.m4a', '.ogg', '.flac'),
         'video': ('.mp4', '.webm', '.mov'),

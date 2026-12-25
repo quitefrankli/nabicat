@@ -59,9 +59,9 @@ def _delete_ephemeral_key(session_id: str) -> None:
 
 login_manager = flask_login.LoginManager()
 @login_manager.user_loader
-def user_loader(folder: str) -> User | None:
+def user_loader(session_id: str) -> User | None:
     return next(
-        (user for user in DataInterface().load_users().values() if user.folder == folder),
+        (user for user in DataInterface().load_users().values() if user.get_id() == session_id),
         None,
     )
 

@@ -51,9 +51,9 @@ def test_user_cannot_receive_previous_users_cached_json(page, test_server):
         secret_filename,
     )
 
-    page.goto(f"{test_server}/apps")
+    page.goto(f"{test_server}/accounts")
     with page.expect_navigation(wait_until="networkidle"):
-        page.click(".home-account-links button:has-text('Logout')")
+        page.click("button:has-text('Logout')")
     page.wait_for_url(f"{test_server}/")
     _register(page, test_server, second_user)
     assert "nabicat-cache-user-scoped-test" not in page.evaluate(
