@@ -5,7 +5,11 @@
 async function refreshPageContent(url, options = {}, onSwapped = () => {}) {
     const expandedIds = [...document.querySelectorAll('#app-main-content .accordion-collapse.show')].map(el => el.id);
     const response = await fetch(url, options);
-    if (!response.ok) throw new Error('The update could not be saved.');
+    if (!response.ok) {
+        const isJson = response.headers.get('Content-Type')?.includes('application/json');
+        const { error } = isJson ? await response.json() : {};
+        throw new Error(error || 'The update could not be saved.');
+    }
 
     const nextDocument = new DOMParser().parseFromString(await response.text(), 'text/html');
     const swaps = ['app-main-content', 'app-modals', 'app-flash-messages']

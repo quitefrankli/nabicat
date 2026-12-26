@@ -2,7 +2,10 @@
 
 {% set active = 'Home' %}
 
+{% from "goal_images.html" import image_field, image_loading_attributes, image_viewer with context %}
+
 {% block modals %}
+{{ image_viewer() }}
 <!-- New Goal Modal -->
 <div class="modal fade" id="newGoalModal" tabindex="-1" aria-labelledby="newGoalModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
@@ -31,6 +34,7 @@
                             <i class="bi bi-text-paragraph me-2 text-sage"></i>Description
                         </label>
                     </div>
+                    {{ image_field() }}
                 </div>
                 <div class="modal-footer border-0 modal-footer-soft">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
@@ -59,7 +63,8 @@
                 <input type="hidden" name="goal_id">
                 <input type="hidden" name="log_id">
                 <div class="modal-body p-4">
-                    <textarea class="form-control textarea-sm" name="log" rows="5" aria-label="Progress" required></textarea>
+                    <textarea class="form-control textarea-sm" name="log" rows="5" aria-label="Progress" data-text-or-image required></textarea>
+                    {{ image_field() }}
                 </div>
                 <div class="modal-footer modal-footer-soft">
                     <button type="submit"
@@ -89,7 +94,8 @@
 <div id="goals-container" class="accordion"
      data-drag-hold-ms="{{ todoist_drag_config.holdMs }}"
      data-drag-move-threshold-px="{{ todoist_drag_config.moveThresholdPx }}"
-     data-drag-hover-expand-ms="{{ todoist_drag_config.hoverExpandMs }}">
+     data-drag-hover-expand-ms="{{ todoist_drag_config.hoverExpandMs }}"
+     {{ image_loading_attributes() }}>
 {% include "summary_goals.html" %}
 </div>
 

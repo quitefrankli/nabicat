@@ -1,0 +1,61 @@
+{# Images on goals and progress entries. Import with context. images.js drives all of it. #}
+
+{# A form's image picker and previews. `stored` lists the images it can remove. #}
+{% macro image_field(stored=(), compact=false) %}
+<div class="goal-image-field{{ ' is-compact' if compact }}"
+     data-image-field
+     data-stored-images="{{ stored|join(',') }}"
+     data-max-count="{{ image_limits.count }}"
+     data-max-bytes="{{ image_limits.bytes }}">
+    <label class="btn btn-outline-primary goal-image-pick" title="Add images, or paste one into the text">
+        <i class="bi bi-image{{ '' if compact else ' me-1' }}"></i><span class="{{ 'visually-hidden' if compact }}">Add images</span>
+        <input type="file" class="visually-hidden" name="images" accept="image/png,image/jpeg,image/webp" multiple autocomplete="off">
+    </label>
+    <div class="goal-image-previews" data-image-previews hidden></div>
+    <div class="goal-image-error" data-image-error role="alert" hidden></div>
+</div>
+{% endmacro %}
+
+{% macro goal_images(images) %}
+{% if images %}
+<ul class="goal-images">
+    {% for image in images %}
+    <li>
+        <button type="button"
+                class="goal-image"
+                data-bs-toggle="modal"
+                data-bs-target="#goalImageModal"
+                data-image-url="{{ url_for('todoist_api.goal_image', image_id=image) }}"
+                aria-label="Open image {{ loop.index }} of {{ loop.length }}">
+            <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="
+                 data-image-src="{{ url_for('todoist_api.goal_image', image_id=image) }}"
+                 alt="">
+        </button>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}
+
+{# For #goals-container: how images.js paces thumbnail requests. #}
+{% macro image_loading_attributes() -%}
+data-image-stagger-ms="{{ image_loading.staggerMs }}" data-image-max-retries="{{ image_loading.maxRetries }}" data-image-retry-delay-ms="{{ image_loading.retryDelayMs }}"
+{%- endmacro %}
+
+{% macro image_viewer() %}
+<div class="modal fade" id="goalImageModal" tabindex="-1" aria-label="Image" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content border-0 modal-content-honeydew">
+            <div class="modal-header text-white modal-header-sage">
+                <a class="btn btn-link text-white" target="_blank" rel="noopener" data-image-full-size>
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Open full size
+                </a>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body goal-image-viewer">
+                <img alt="Attached image" data-image-viewed>
+            </div>
+        </div>
+    </div>
+</div>
+{% endmacro %}

@@ -212,6 +212,16 @@ class TodoistConfig:
     goal_drag_move_threshold_px: int = 8
     goal_drag_hover_expand_ms: int = 650
     velocity_average_weeks: int = 4
+    image_formats: tuple[str, ...] = ("PNG", "JPEG", "WEBP")
+    images_per_request: int = 10
+    image_max_px: int = 2560
+    image_quality: int = 90
+    image_max_pixels: int = 50_000_000
+    user_images_max_bytes: int = 200 * 1024 * 1024
+    image_rate_limit: str = "20 per second"
+    image_load_stagger_ms: int = 100
+    image_load_max_retries: int = 3
+    image_load_retry_delay_ms: int = 1_000
 
 
 @dataclass

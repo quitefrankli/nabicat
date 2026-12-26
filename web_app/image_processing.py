@@ -1,7 +1,8 @@
-"""Content-driven image normalization for Loft gallery uploads."""
+"""Content-driven image normalization for uploaded images."""
 
 from io import BytesIO
 from pathlib import Path
+from typing import BinaryIO
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -100,21 +101,29 @@ def _convert_to_srgb(image: Image.Image) -> Image.Image:
     return colour
 
 
-def normalize_image_to_webp(source: Path, *, max_px: int, quality: int) -> bytes:
+def normalize_image_to_webp(
+    source: Path | BinaryIO,
+    *,
+    max_px: int,
+    quality: int,
+    max_pixels: int,
+    formats: tuple[str, ...] | None = None,
+) -> bytes:
     """Decode ``source`` by content and return metadata-free WebP bytes.
 
     The first frame is used for animated inputs. Orientation is applied before
     resizing to fit within ``max_px``, transparency is retained, and embedded
     colour is transformed to sRGB when Pillow can interpret the source profile.
+    ``formats`` limits which Pillow formats are accepted; all are by default.
     """
 
-    cfg = ConfigManager().loft
+    name = source.name if isinstance(source, Path) else "upload"
     try:
-        with Image.open(source) as opened:
+        with Image.open(source, formats=formats) as opened:
             width, height = opened.size
-            if width * height > cfg.max_image_pixels:
+            if width * height > max_pixels:
                 raise ImageProcessingError(
-                    f"Image {source.name} exceeds the decoded pixel limit",
+                    f"Image {name} exceeds the decoded pixel limit",
                     reason="image_exceeds_the_decoded_pixel_limit",
                 )
 
@@ -153,6 +162,6 @@ def normalize_image_to_webp(source: Path, *, max_px: int, quality: int) -> bytes
         ValueError,
     ) as error:
         raise ImageProcessingError(
-            f"Could not decode {source.name} as an image",
+            f"Could not decode {name} as an image",
             reason="could_not_decode_as_an_image",
         ) from error

@@ -21,12 +21,12 @@ from werkzeug.utils import secure_filename
 from web_app.config import ConfigManager
 from web_app.data_interface import DataInterface as BaseDataInterface
 from web_app.errors import APIError
-from web_app.loft.video_processing import GalleryVideoProcessor, VideoInfo
-from web_app.loft.image_processing import (
+from web_app.image_processing import (
     identify_image_format,
     image_decoded_pixels,
     normalize_image_to_webp,
 )
+from web_app.loft.video_processing import GalleryVideoProcessor, VideoInfo
 from web_app.redis_client import rmw_lock
 from web_app.users import User
 from web_app.logging_utils import log_event
@@ -1097,7 +1097,12 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
         quality: int,
     ) -> bytes:
         try:
-            return normalize_image_to_webp(source, max_px=max_px, quality=quality)
+            return normalize_image_to_webp(
+                source,
+                max_px=max_px,
+                quality=quality,
+                max_pixels=ConfigManager().loft.max_image_pixels,
+            )
         except APIError as error:
             log_event(
                 "loft", "loft.image_normalization_failed",

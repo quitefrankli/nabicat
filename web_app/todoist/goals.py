@@ -7,6 +7,8 @@ from flask import request, Blueprint
 from datetime import datetime
 
 from web_app.auth import from_req, cur_user
+from web_app.todoist.images import read_uploaded_images
+from web_app.todoist.errors import TodoistRejection
 from web_app.todoist.data_interface import DataInterface, GoalState, Goal, Goals
 from web_app.logging_utils import log_event
 
@@ -112,15 +114,18 @@ def new_goal():
 
     description = from_req('description')
     parent_id = request.form.get('parent_id')
+    di, user = DataInterface(), cur_user()
+    uploads = read_uploaded_images(di, user)
 
-    with DataInterface().edit_goals(cur_user()) as tld:
+    with di.new_images(user, uploads) as images, di.edit_goals(user) as tld:
         goal_id = 0 if not tld.goals else max(tld.goals.keys()) + 1
         goal = Goal(id=goal_id,
                     name=name,
                     state=GoalState.ACTIVE,
                     description=description,
                     creation_date=datetime.now(),
-                    parent=int(parent_id) if parent_id else None)
+                    parent=int(parent_id) if parent_id else None,
+                    images=images)
         tld.goals[goal_id] = goal
 
         if parent_id:
@@ -131,6 +136,7 @@ def new_goal():
         "todoist.goal_created",
         goal_id=goal_id,
         parent_id=int(parent_id) if parent_id else None,
+        images_added=len(images),
     )
     return _default_redirect()
 
@@ -158,10 +164,14 @@ def reopen_goal():
     flask.flash('Goal reopened. You can find it under Goals.', category='success')
     return flask.redirect(flask.url_for('todoist_api.completed_goals'))
 
-def _reject_log(event: str, reason: str, message: str, **fields: Any):
-    log_event("todoist", event, level=logging.WARNING, reason=reason, **fields)
-    flask.flash(message, category='error')
-    return _default_redirect()
+def _remove_requested_images(images: List[str]) -> List[str]:
+    """The images kept after dropping those the form asked to remove."""
+    removed = set(request.form.getlist('remove_images'))
+    return [image for image in images if image not in removed]
+
+def _log_not_found(event: str, goal_id: int, log_id: str) -> TodoistRejection:
+    return TodoistRejection('That progress entry no longer exists', event=event, reason="log_not_found",
+                            status=404, goal_id=goal_id, log_id=log_id)
 
 def _read_log_text() -> str:
     return from_req('log').replace('\r\n', '\n').strip()
@@ -170,34 +180,43 @@ def _read_log_text() -> str:
 def log_goal():
     goal_id = int(request.args['goal_id'])
     text = _read_log_text()
-    if not text:
-        return _reject_log("todoist.goal_log_rejected", "empty_log", 'Progress cannot be empty', goal_id=goal_id)
+    di, user = DataInterface(), cur_user()
+    uploads = read_uploaded_images(di, user)
+    if not text and not uploads:
+        raise TodoistRejection('Add some text or an image', event="todoist.goal_log_rejected",
+                               reason="empty_log", goal_id=goal_id)
 
-    with DataInterface().edit_goals(cur_user()) as tld:
-        log = tld.goals[goal_id].add_log(text)
+    with di.new_images(user, uploads) as images, di.edit_goals(user) as tld:
+        log = tld.goals[goal_id].add_log(text, images)
 
-    log_event("todoist", "todoist.goal_log_appended", goal_id=goal_id, log_id=log.id)
+    log_event("todoist", "todoist.goal_log_appended", goal_id=goal_id, log_id=log.id, images_added=len(images))
     return _default_redirect()
 
 @goals.route('/log/edit', methods=["POST"])
 def edit_goal_log():
     goal_id, log_id = int(from_req('goal_id')), from_req('log_id')
     text = _read_log_text()
-    if not text:
-        return _reject_log("todoist.goal_log_update_rejected", "empty_log", 'Progress cannot be empty',
-                           goal_id=goal_id, log_id=log_id)
+    di, user = DataInterface(), cur_user()
+    uploads = read_uploaded_images(di, user)
 
-    with DataInterface().edit_goals(cur_user()) as tld:
+    # Rejecting inside the blocks discards the edit and the new images.
+    with di.new_images(user, uploads) as images, di.edit_goals(user) as tld:
         goal = tld.goals.get(goal_id)
         log = next((log for log in goal.logs if log.id == log_id), None) if goal else None
-        if log:
-            log.text = text
-            goal.last_modified = datetime.now()
+        if log is None:
+            raise _log_not_found("todoist.goal_log_update_rejected", goal_id, log_id)
+        kept = _remove_requested_images(log.images)
+        removed_count = len(log.images) - len(kept)
+        if not text and not kept and not images:
+            raise TodoistRejection('Keep some text or an image, or delete the entry instead',
+                                   event="todoist.goal_log_update_rejected", reason="empty_log",
+                                   goal_id=goal_id, log_id=log_id)
+        log.text = text
+        log.images = kept + images
+        goal.last_modified = datetime.now()
 
-    if log is None:
-        return _reject_log("todoist.goal_log_update_rejected", "log_not_found", 'That progress entry no longer exists',
-                           goal_id=goal_id, log_id=log_id)
-    log_event("todoist", "todoist.goal_log_updated", goal_id=goal_id, log_id=log_id)
+    log_event("todoist", "todoist.goal_log_updated", goal_id=goal_id, log_id=log_id,
+              images_added=len(images), images_removed=removed_count)
     return _default_redirect()
 
 @goals.route('/log/delete', methods=["POST"])
@@ -206,14 +225,11 @@ def delete_goal_log():
     with DataInterface().edit_goals(cur_user()) as tld:
         goal = tld.goals.get(goal_id)
         remaining = [log for log in goal.logs if log.id != log_id] if goal else []
-        deleted = goal is not None and len(remaining) < len(goal.logs)
-        if deleted:
-            goal.logs = remaining
-            goal.last_modified = datetime.now()
+        if goal is None or len(remaining) == len(goal.logs):
+            raise _log_not_found("todoist.goal_log_delete_rejected", goal_id, log_id)
+        goal.logs = remaining
+        goal.last_modified = datetime.now()
 
-    if not deleted:
-        return _reject_log("todoist.goal_log_delete_rejected", "log_not_found", 'That progress entry no longer exists',
-                           goal_id=goal_id, log_id=log_id)
     log_event("todoist", "todoist.goal_log_deleted", goal_id=goal_id, log_id=log_id)
     return _default_redirect()
 
@@ -292,14 +308,20 @@ def edit_goal():
     description = from_req('description')
 
     goal_id = int(request.args['goal_id'])
+    di, user = DataInterface(), cur_user()
+    uploads = read_uploaded_images(di, user)
 
-    with DataInterface().edit_goals(cur_user()) as tld:
+    with di.new_images(user, uploads) as images, di.edit_goals(user) as tld:
         goal = tld.goals[goal_id]
+        kept = _remove_requested_images(goal.images)
+        removed_count = len(goal.images) - len(kept)
         goal.name = name
         goal.description = description
+        goal.images = kept + images
         goal.last_modified = datetime.now()
 
-    log_event("todoist", "todoist.goal_updated", goal_id=goal_id)
+    log_event("todoist", "todoist.goal_updated", goal_id=goal_id,
+              images_added=len(images), images_removed=removed_count)
     return _default_redirect()
 
 @goals.route('/delete', methods=["POST"])

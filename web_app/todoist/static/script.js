@@ -281,6 +281,7 @@ function refreshTodoistPage(url, options) {
 	const loadedPages = loadedGoalPages();
 	return refreshPageContent(url, options, () => {
 		initGoalDragAndDrop();
+		observeGoalImages();
 		return restoreLoadedGoalPages(loadedPages);
 	});
 }
@@ -297,7 +298,9 @@ document.addEventListener('submit', async event => {
 		await refreshTodoistPage(action, { method: form.method, body: new FormData(form) });
 	} catch (error) {
 		if (submitButton) submitButton.disabled = false;
-		alert(error.message);
+		const imageField = form.querySelector('[data-image-field]');
+		if (imageField) showImageError(imageField, error.message);
+		else alert(error.message);
 	}
 });
 
@@ -347,6 +350,7 @@ async function loadMoreGoals(btn) {
 		const response = await fetch(`${LOAD_MORE_ENDPOINTS[btn.dataset.loadMore]}?page=${nextPage}`);
 		const data = await response.json();
 		appendGoalPage(container, data.html);
+		observeGoalImages();
 		if (btn.dataset.loadMore === 'summary') initGoalDragAndDrop(container);
 		container.dataset.loadedPages = nextPage;
 		if (!data.has_more) {

@@ -10,7 +10,7 @@ import pytest
 
 from web_app.config import ConfigManager
 from web_app.redis_client import get_redis
-from web_app.todoist.data_interface import Goal, Goals, GoalState
+from web_app.todoist.data_interface import Goal, GoalLog, Goals, GoalState
 from web_app.users import User, UsersFile
 
 
@@ -232,6 +232,7 @@ def test_actions_list_active_tree_and_get_goal(client, oauth_config, oauth_user)
         1: Goal(id=1, name="Root", state=GoalState.ACTIVE, children=[2],
                 creation_date=datetime(2026, 1, 1), last_modified=datetime(2026, 1, 2)),
         2: Goal(id=2, name="Child", state=GoalState.COMPLETED, parent=1,
+                images=["goal-image"], logs=[GoalLog(text="", images=["log-image"])],
                 creation_date=datetime(2026, 1, 1), last_modified=datetime(2026, 1, 3)),
         3: Goal(id=3, name="Backlog", state=GoalState.BACKLOGGED,
                 creation_date=datetime(2026, 1, 1), last_modified=datetime(2026, 1, 4)),
@@ -248,6 +249,8 @@ def test_actions_list_active_tree_and_get_goal(client, oauth_config, oauth_user)
     assert [goal["id"] for goal in listed.get_json()["goals"]] == [1]
     assert listed.get_json()["goals"][0]["children"][0]["id"] == 2
     assert detail.get_json()["goal"]["state"] == "completed"
+    assert "image" not in listed.get_data(as_text=True) + detail.get_data(as_text=True)
+    assert "image" not in client.get("/actions/openapi.json").get_data(as_text=True)
     assert filtered.get_json()["goals"][0]["id"] == 3
 
 

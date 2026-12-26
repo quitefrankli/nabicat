@@ -1,3 +1,4 @@
+import io
 import subprocess
 import time
 from pathlib import Path
@@ -43,6 +44,14 @@ class NabicatRequest(Request):
     @max_content_length.setter
     def max_content_length(self, value: int | None) -> None:
         self._max_content_length = value
+
+    def _get_file_stream(self, total_content_length, content_type, filename=None, content_length=None):
+        # Werkzeug spools larger files to disk in plaintext. Bodies under the
+        # default cap are small enough to keep in memory, so encrypted stores
+        # never see their uploads reach disk unencrypted.
+        if _request_body_limit(self) == ConfigManager().request_max_bytes:
+            return io.BytesIO()
+        return super()._get_file_stream(total_content_length, content_type, filename, content_length)
 
 
 def _request_body_limit(request: Request) -> int:

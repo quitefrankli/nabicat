@@ -3,7 +3,13 @@
 import pytest
 from unittest.mock import Mock, patch
 from datetime import date, datetime, timedelta
+from io import BytesIO
 
+from flask import request
+from PIL import Image
+
+from web_app.config import ConfigManager
+from web_app.encryption.cipher import is_sealed
 from web_app.maintenance import get_maintenance_jobs
 from web_app.users import User
 from web_app.todoist import (
@@ -317,3 +323,148 @@ def test_goal_creation_dates_are_independent_per_instance():
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
+
+
+def _picture(size=(64, 48), image_format='PNG', **options):
+    data = BytesIO()
+    Image.new('RGB', size, 'red').save(data, image_format, **options)
+    return data.getvalue()
+
+
+def _upload(data, name='image.png'):
+    return BytesIO(data), name
+
+
+def _image_files(user):
+    return {path.stem: path for path in DataInterface()._images_directory(user).glob('*')}
+
+
+def test_images_are_attached_shown_and_deleted_with_what_holds_them(client, stored_goals, test_user):
+    photo = _picture((400, 200), 'JPEG', exif=_rotated_photo_exif())
+    client.post('/todoist/goal/log?goal_id=2', data={'log': 'Lesson', 'images': [_upload(_picture())]})
+    client.post('/todoist/goal/log?goal_id=2', data={'log': '', 'images': [_upload(photo, 'photo.jpg')]})
+    client.post('/todoist/goal/new', data={
+        'name': 'Kana', 'description': '', 'parent_id': '2',
+        'images': [_upload(_picture()), _upload(_picture((10, 10)))]})
+    lesson, photo_log = stored_goals()[2].logs
+    child = stored_goals()[3]
+    assert (lesson.text, len(lesson.images), photo_log.text, len(photo_log.images)) == ('Lesson', 1, '', 1)
+    assert set(_image_files(test_user)) == {*lesson.images, *photo_log.images, *child.images}
+    assert all(is_sealed(path.read_bytes()) for path in _image_files(test_user).values())
+
+    page = client.get('/todoist/').data.decode()
+    assert f'data-image-src="/todoist/images/{lesson.images[0]}.webp"' in page
+    response = client.get(f'/todoist/images/{photo_log.images[0]}.webp')
+    assert response.headers['Cache-Control'] == 'private, no-store'
+    with Image.open(BytesIO(response.data)) as stored:
+        assert (stored.format, stored.size) == ('WEBP', (200, 400))  # turned upright
+        assert not stored.getexif()
+
+    # Editing removes the chosen image and appends new ones; an entry can never end up empty.
+    first, second = child.images
+    client.post('/todoist/goal/edit?goal_id=3', data={
+        'name': 'Kana', 'description': '', 'remove_images': first, 'images': [_upload(_picture())]})
+    kept, added = stored_goals()[3].images
+    assert kept == second and added != first
+    edit = {'goal_id': '2', 'log_id': photo_log.id, 'log': '', 'remove_images': photo_log.images[0]}
+    rejected = client.post('/todoist/goal/log/edit', data=edit)
+    assert rejected.status_code == 400 and 'delete the entry' in rejected.get_json()['error']
+    assert set(_image_files(test_user)) == {*lesson.images, *photo_log.images, kept, added}
+
+    client.post('/todoist/goal/log/delete', data={'goal_id': '2', 'log_id': photo_log.id})
+    assert set(_image_files(test_user)) == {*lesson.images, kept, added}
+    client.post('/todoist/goal/delete?goal_id=2&keep_children=1')
+    assert set(_image_files(test_user)) == {kept, added}
+    client.post('/todoist/goal/new', data={
+        'name': 'Hiragana', 'description': '', 'parent_id': '3', 'images': [_upload(_picture())]})
+    client.post('/todoist/goal/delete?goal_id=3')
+    assert not _image_files(test_user)
+
+
+def _rotated_photo_exif():
+    exif = Image.Exif()
+    exif[0x0112] = 6  # orientation: rotated a quarter turn
+    exif.get_ifd(0x8825)[1] = 'S'  # GPS latitude reference
+    return exif
+
+
+@pytest.mark.parametrize('limits, uploads, status, message', [
+    ({}, [_picture(), b'<html>not a picture</html>'], 400, 'PNG, JPEG or WebP'),
+    ({}, [_picture(image_format='GIF')], 400, 'PNG, JPEG or WebP'),
+    ({'image_max_pixels': 99}, [_picture((10, 10))], 400, 'ordinary size'),
+    ({'images_per_request': 1}, [_picture(), _picture()], 400, 'at most 1 images'),
+    ({'user_images_max_bytes': 10}, [_picture()], 413, 'Remove some first'),
+    ({}, [b'x' * (10 * 1024 * 1024)], 413, 'at most 10 MB'),
+])
+def test_unacceptable_images_change_nothing(
+    client, stored_goals, test_user, monkeypatch, limits, uploads, status, message,
+):
+    for name, value in limits.items():
+        monkeypatch.setattr(ConfigManager().todoist, name, value)
+
+    response = client.post('/todoist/goal/log?goal_id=2', data={
+        'log': 'Lesson', 'images': [_upload(upload) for upload in uploads]})
+
+    assert response.status_code == status
+    assert message in response.get_json()['error']
+    assert stored_goals()[2].logs == []
+    assert not _image_files(test_user)
+
+
+def test_images_of_a_failed_edit_are_not_kept(client, stored_goals, test_user):
+    response = client.post('/todoist/goal/log/edit', data={
+        'goal_id': '2', 'log_id': 'gone', 'log': 'x', 'images': [_upload(_picture())]})
+
+    assert response.status_code == 404
+    assert not _image_files(test_user)
+
+
+def test_images_are_served_only_intact_unlocked_and_to_their_owner(
+    client, stored_goals, test_user, auth_loader, unlocked_keyholder,
+):
+    client.post('/todoist/goal/log?goal_id=2', data={
+        'log': '', 'images': [_upload(_picture()), _upload(_picture((10, 10)))]})
+    first, second = stored_goals()[2].logs[0].images
+    url = f'/todoist/images/{first}.webp'
+    assert client.get(url).status_code == 200
+    assert client.get('/todoist/images/goals.webp').status_code == 404
+
+    unlocked_keyholder.lock()
+    assert client.get(url).status_code == 503
+    unlocked_keyholder.unlock()
+
+    files = _image_files(test_user)
+    files[first].write_bytes(files[second].read_bytes())
+    assert client.get(url).status_code == 500
+
+    other = auth_loader(User('other', 'testpass', 'other_folder'))
+    assert client.get(url).status_code in (302, 401)  # the first user's session is no longer valid
+    with client.session_transaction() as session:
+        session['_user_id'] = other.get_id()
+    assert client.get(f'/todoist/images/{second}.webp').status_code == 404
+
+
+def test_images_are_backed_up_sealed_and_deleted_with_the_account(client, stored_goals, test_user):
+    client.post('/todoist/goal/log?goal_id=2', data={'log': '', 'images': [_upload(_picture())]})
+    (image_id, path), = _image_files(test_user).items()
+    di = DataInterface()
+
+    backup = di.generate_backup_dir()
+    di.backup_data(backup)
+    assert (backup / 'todoist' / test_user.folder / 'images' / path.name).read_bytes() == path.read_bytes()
+
+    di.delete_user_data(test_user)
+    assert not path.exists()
+
+
+def test_uploads_stay_in_memory_except_on_bulk_upload_routes(app, monkeypatch):
+    from web_app import app as app_module
+
+    data = {'images': (BytesIO(b'x' * 1024 * 1024), 'image.png')}
+    with app.test_request_context('/todoist/goal/log', method='POST', data=data):
+        assert isinstance(request.files['images'].stream, BytesIO)
+
+    monkeypatch.setattr(app_module, '_request_body_limit', lambda _: 100 * 1024 * 1024)
+    data = {'images': (BytesIO(b'x' * 1024 * 1024), 'image.png')}
+    with app.test_request_context('/file_store/upload', method='POST', data=data):
+        assert not isinstance(request.files['images'].stream, BytesIO)

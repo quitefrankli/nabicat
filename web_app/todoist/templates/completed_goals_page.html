@@ -2,9 +2,15 @@
 
 {% set active = 'Completed' %}
 
+{% from "goal_images.html" import image_loading_attributes, image_viewer with context %}
+
+{% block modals %}
+{{ image_viewer() }}
+{% endblock %}
+
 {% block content %}
 
-<div id="goals-container" class="accordion">
+<div id="goals-container" class="accordion" {{ image_loading_attributes() }}>
 {% include "completed_goals.html" %}
 </div>
 

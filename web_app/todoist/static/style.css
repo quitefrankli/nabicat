@@ -171,14 +171,125 @@
 
 .goal-log-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--hw-space-2);
 }
 
 .goal-log-form textarea {
+  flex: 1 1 0;
+  min-width: 8rem;
   field-sizing: content; /* grows with the text where supported; resizable elsewhere */
   min-height: 44px;
   max-height: 12rem;
+}
+
+.goal-image-pick {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.goal-image-pick:focus-within {
+  box-shadow: var(--hw-shadow-glow);
+}
+
+/* In the progress form the button sits beside the text, with previews on their own line. */
+.goal-image-field.is-compact {
+  display: contents;
+}
+
+.is-compact .goal-image-pick {
+  min-width: 44px;
+}
+
+.is-compact .goal-image-previews,
+.is-compact .goal-image-error {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.goal-image-previews:not([hidden]),
+.goal-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hw-space-2);
+  margin: var(--hw-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.goal-image-error {
+  margin-top: var(--hw-space-2);
+  color: var(--bs-danger);
+}
+
+.goal-image,
+.goal-image-preview {
+  position: relative;
+  width: 112px;
+  height: 84px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--hw-border);
+  border-radius: var(--hw-radius-sm);
+  background: var(--hw-surface);
+}
+
+.goal-image {
+  display: block;
+  cursor: zoom-in;
+}
+
+.goal-image:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-shadow-glow);
+}
+
+.goal-image img,
+.goal-image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.goal-image.is-unavailable::after {
+  content: "Unavailable";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--hw-surface);
+  color: var(--hw-text-secondary);
+  font-size: 0.875rem;
+}
+
+.goal-image-preview button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-bottom-left-radius: var(--hw-radius-sm);
+  background: var(--hw-forest);
+  color: var(--hw-surface);
+  opacity: 0.9;
+}
+
+.goal-image-viewer {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.goal-image-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
 }
 
 .goal-logs {

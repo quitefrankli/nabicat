@@ -1,4 +1,5 @@
 {% from "goal_logs.html" import goal_logs with context %}
+{% from "goal_images.html" import goal_images, image_field with context %}
 {% macro render_goal(goal, all_goals) %}
 {% set completed = goal.state.name == 'COMPLETED' %}
 <div class="goal-tree goal-draggable mb-2" id="accordion{{ goal.id }}" data-goal-id="{{ goal.id }}" data-parent-id="{{ goal.parent if goal.parent is not none else '' }}">
@@ -36,6 +37,7 @@
         <div id="collapse{{ goal.id }}" class="accordion-collapse collapse" aria-labelledby="heading{{ goal.id }}">
             <div class="accordion-body goal-accordion-body">
                 <div class="goal-description">{{ goal.description or "No description provided." }}</div>
+                {{ goal_images(goal.images) }}
                 <small class="text-muted">Last updated: {{ day_label(goal.last_modified.date()) }}</small>
                 <div class="goal-actions">
                     <button type="button"
@@ -70,7 +72,8 @@
                 </div>
                 <h4 class="goal-group-label mt-3">Progress</h4>
                 <form action="{{ url_for('.goals.log_goal', goal_id=goal.id) }}" method="post" class="goal-log-form" data-async-mutation>
-                    <textarea class="form-control" name="log" rows="1" placeholder="Add progress…" aria-label="Add progress to {{ goal.name }}" required></textarea>
+                    <textarea class="form-control" name="log" rows="1" placeholder="Add progress…" aria-label="Add progress to {{ goal.name }}" data-text-or-image required></textarea>
+                    {{ image_field(compact=true) }}
                     <button type="submit" class="btn btn-primary">Add</button>
                 </form>
                 {{ goal_logs(goal, editable=true) }}
@@ -115,6 +118,7 @@
                         </label>
                         <textarea class="form-control textarea-md" name="description" id="description-{{goal.id}}" rows="6" placeholder="Describe your goal in detail...">{{ goal.description }}</textarea>
                     </div>
+                    {{ image_field(goal.images) }}
                 </div>
                 <div class="modal-footer modal-footer-soft">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
@@ -213,6 +217,7 @@
                             <i class="bi bi-text-paragraph me-2 text-sage"></i>Description
                         </label>
                     </div>
+                    {{ image_field() }}
                 </div>
                 <div class="modal-footer border-0 modal-footer-soft">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">

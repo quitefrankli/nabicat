@@ -1,3 +1,4 @@
+{% from "goal_images.html" import goal_images with context %}
 {% macro goal_logs(goal, editable) %}
 {% if goal.logs %}
 <ol class="goal-logs">
@@ -5,7 +6,10 @@
     <li class="goal-log">
         <div class="goal-log-content">
             <time class="goal-log-date" datetime="{{ log.created_at.isoformat() }}">{{ day_label(log.created_at.date()) }}</time>
+            {% if log.text %}
             <div class="goal-log-text">{{ log.text|urlize(target='_blank', rel='noopener noreferrer') }}</div>
+            {% endif %}
+            {{ goal_images(log.images) }}
         </div>
         {% if editable %}
         <button type="button"
@@ -15,6 +19,7 @@
                 data-goal-id="{{ goal.id }}"
                 data-log-id="{{ log.id }}"
                 data-log-text="{{ log.text }}"
+                data-log-images="{{ log.images|join(',') }}"
                 title="Edit progress"
                 aria-label="Edit progress from {{ day_label(log.created_at.date()) }}">
             <i class="bi bi-pencil"></i>

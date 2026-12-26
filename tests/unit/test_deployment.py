@@ -34,6 +34,19 @@ def test_nginx_gives_files_their_own_rate_limit_budget():
     assert "limit_req zone=ratelimit burst=20 nodelay;" in pages
 
 
+def test_nginx_never_spools_todoist_plaintext_to_disk():
+    nginx_config = Path("nabicat.conf").read_text()
+    images = nginx_config.split("location ~ ^/todoist/images/ {", 1)[1].split("}", 1)[0]
+    pages = nginx_config.split("location ~ ^/todoist(?:/(?!static/)|$) {", 1)[1].split("}", 1)[0]
+
+    # The whole body fits the buffer, whose size must match the limit.
+    assert "\tclient_max_body_size 11m;" in nginx_config
+    assert "client_body_buffer_size 11m;" in pages and "client_max_body_size" not in pages
+    assert all("proxy_max_temp_file_size 0;" in location for location in (images, pages))
+    assert "limit_req zone=assets burst=60 nodelay;" in images
+    assert "limit_req zone=ratelimit burst=20 nodelay;" in pages
+
+
 def test_synchronous_app_requests_have_aligned_proxy_and_worker_timeouts():
     nginx_config = Path("nabicat.conf").read_text()
     config = ConfigManager()

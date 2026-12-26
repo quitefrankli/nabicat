@@ -5,7 +5,7 @@ import pytest
 from PIL import Image, features
 
 from web_app.config import ConfigManager
-from web_app.loft.image_processing import (
+from web_app.image_processing import (
     ImageProcessingError,
     normalize_image_to_webp,
 )
@@ -22,7 +22,7 @@ def _write_image(
 
 
 def _normalize(path: Path, max_px: int = 1400) -> bytes:
-    return normalize_image_to_webp(path, max_px=max_px, quality=80)
+    return normalize_image_to_webp(path, max_px=max_px, quality=80, max_pixels=ConfigManager().loft.max_image_pixels)
 
 
 def _normalized_image(path: Path, max_px: int = 1400) -> Image.Image:
@@ -193,7 +193,7 @@ def test_large_image_header_is_accepted_without_pillow_bomb_warning(tmp_path):
     import struct
     import warnings
     import zlib
-    from web_app.loft.image_processing import image_decoded_pixels
+    from web_app.image_processing import image_decoded_pixels
 
     buffer = BytesIO()
     Image.new("RGB", (1, 1)).save(buffer, format="PNG")

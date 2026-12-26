@@ -26,6 +26,7 @@
 
 {% block scripts %}
   {{ super() }}
+  <script src="{{ url_for('todoist_api.static', filename='images.js') }}"></script>
   <script src="{{ url_for('todoist_api.static', filename='script.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('todoist_api.static', filename='style.css') }}">
 {% endblock %}

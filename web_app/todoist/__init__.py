@@ -1,17 +1,21 @@
 import flask
+import io
 import logging
 
-from flask import render_template, Blueprint, request, jsonify
+from flask import render_template, Blueprint, request, jsonify, abort, send_file
+from uuid import UUID
+from werkzeug.exceptions import RequestEntityTooLarge
 from typing import * # type: ignore
 from datetime import datetime, timedelta
 from itertools import groupby
 
 from web_app.config import ConfigManager
 from web_app.dates import day_label
-from web_app.auth import cur_user
+from web_app.auth import cur_user, limiter
 from web_app.blueprint_registration import require_login_blueprint
 from web_app.users import User
 from web_app.todoist.data_interface import DataInterface, GoalState, Goal
+from web_app.todoist.errors import TodoistRejection
 from web_app.todoist.visualiser import plot_velocity
 from web_app.todoist.goals import goals
 from web_app.logging_utils import log_event
@@ -33,6 +37,15 @@ def inject_app_name():
     return dict(
         app_name='Todoist',
         day_label=day_label,
+        image_limits={
+            'count': todoist_config.images_per_request,
+            'bytes': ConfigManager().request_max_bytes,
+        },
+        image_loading={
+            'staggerMs': todoist_config.image_load_stagger_ms,
+            'maxRetries': todoist_config.image_load_max_retries,
+            'retryDelayMs': todoist_config.image_load_retry_delay_ms,
+        },
         todoist_drag_config={
             'holdMs': todoist_config.goal_drag_hold_ms,
             'moveThresholdPx': todoist_config.goal_drag_move_threshold_px,
@@ -41,6 +54,19 @@ def inject_app_name():
     )
 
 require_login_blueprint(todoist_api)
+
+@todoist_api.errorhandler(TodoistRejection)
+def submission_rejected(error: TodoistRejection):
+    log_event("todoist", error.event, level=logging.WARNING, reason=error.reason, status=error.status,
+              **error.log_fields)
+    return {"error": str(error)}, error.status
+
+@todoist_api.errorhandler(RequestEntityTooLarge)
+def submission_too_large(_error: RequestEntityTooLarge):
+    log_event("todoist", "todoist.image_upload_rejected", level=logging.WARNING,
+              reason="request_too_large", status=413)
+    limit_mb = ConfigManager().request_max_bytes // (1024 * 1024)
+    return {"error": f"Attach at most {limit_mb} MB of images at a time"}, 413
 
 def get_default_redirect():
     return flask.redirect(flask.url_for('.summary_goals'))
@@ -129,6 +155,14 @@ def api_completed_goals_page():
 
     html = render_template('completed_goals.html', dated_goal_blocks=goal_blocks)
     return jsonify({'html': html, 'has_more': has_more})
+
+@todoist_api.route('/images/<uuid:image_id>.webp')
+@limiter.limit(lambda: ConfigManager().todoist.image_rate_limit)
+def goal_image(image_id: UUID):
+    image = DataInterface().read_image(cur_user(), str(image_id))
+    if image is None:
+        abort(404)
+    return send_file(io.BytesIO(image), mimetype='image/webp')
 
 @todoist_api.route('/visualise/goal_velocity', methods=['GET'])
 def visualise_goal_velocity():
