@@ -1,93 +1,85 @@
-{% macro render_goal(goal, all_goals, depth=0) %}
-<div class="accordion mb-2 goal-tree goal-draggable" id="accordion{{ goal.id }}" data-goal-id="{{ goal.id }}" data-parent-id="{{ goal.parent if goal.parent is not none else '' }}">
-    <div class="accordion-item goal-accordion-item">
-        <h2 class="accordion-header" id="heading{{ goal.id }}">
-            <button
-                class="accordion-button collapsed goal-accordion-button goal-drop-target"
-                type="button"
-                data-goal-id="{{ goal.id }}"
-                data-bs-toggle="collapse"
-                data-bs-target="#collapse{{ goal.id }}"
-                aria-expanded="false"
-                aria-controls="collapse{{ goal.id }}">
-                <div class="d-flex align-items-center w-100 justify-content-between">
-                    <div class="d-flex align-items-center flex-grow-1 goal-title-wrap">
-                        {% if depth > 0 %}
-                        <i class="bi bi-arrow-return-right text-muted me-2"></i>
-                        {% endif %}
-                        <i class="bi bi-target text-sage me-2"></i>
-                        <span class="fw-medium goal-title">{{ goal.name }}</span>
+{% from "goal_logs.html" import goal_logs with context %}
+{% macro render_goal(goal, all_goals) %}
+{% set completed = goal.state.name == 'COMPLETED' %}
+<div class="goal-tree goal-draggable mb-2" id="accordion{{ goal.id }}" data-goal-id="{{ goal.id }}" data-parent-id="{{ goal.parent if goal.parent is not none else '' }}">
+    <div class="goal-accordion-item{{ ' is-completed' if completed }}">
+        <div class="goal-row">
+            <label class="goal-check-target">
+                <input class="form-check-input goal-state-check"
+                       type="checkbox"
+                       id="checkbox-{{ goal.id }}"
+                       data-goal-state-id="{{ goal.id }}"
+                       aria-label="Completed: {{ goal.name }}"
+                       autocomplete="off"
+                       {{ "checked" if completed }}>
+            </label>
+            <h3 class="accordion-header" id="heading{{ goal.id }}">
+                <button
+                    class="accordion-button collapsed goal-accordion-button"
+                    type="button"
+                    data-bs-toggle="collapse"
+                    data-bs-target="#collapse{{ goal.id }}"
+                    aria-expanded="false"
+                    aria-controls="collapse{{ goal.id }}">
+                    <span class="goal-title-wrap">
+                        <span class="goal-title">{{ goal.name }}</span>
                         {% if goal.children %}
-                        <span class="badge rounded-pill ms-2 goal-child-count">{{ goal.children|length }}</span>
+                        <span class="badge rounded-pill ms-2 goal-child-count" title="Subgoals">{{ goal.children|length }}</span>
                         {% endif %}
-                    </div>
-                    <div class="form-check ms-2">
-                        <input class="form-check-input goal-state-check"
-                               type="checkbox"
-                               id="checkbox-{{ goal.id }}"
-                               data-goal-state-id="{{ goal.id }}"
-                               {{ "checked" if goal.state.name == "COMPLETED" else "" }}
-                               title="Mark as {{ 'incomplete' if goal.state.name == 'COMPLETED' else 'complete' }}">
-                    </div>
-                </div>
-            </button>
-        </h2>
-        <div id="collapse{{ goal.id }}" class="accordion-collapse collapse" aria-labelledby="heading{{ goal.id }}" data-bs-parent="#accordion{{ goal.id }}">
+                        {% if goal.state.name in ('BACKLOGGED', 'FAILED') %}
+                        <span class="badge goal-state-badge ms-2" data-goal-state-badge>{{ 'Backlog' if goal.state.name == 'BACKLOGGED' else 'Failed' }}</span>
+                        {% endif %}
+                    </span>
+                </button>
+            </h3>
+        </div>
+        <div id="collapse{{ goal.id }}" class="accordion-collapse collapse" aria-labelledby="heading{{ goal.id }}">
             <div class="accordion-body goal-accordion-body">
-                <div class="card">
-                    <div class="card-body">
-                        <h5 class="card-title mb-3 goal-card-title">
-                            <i class="bi bi-target me-2"></i>{{ goal.name }}
-                        </h5>
-                        <div class="card-text goal-description">
-                            {{ goal.description or "No description provided." }}
-                        </div>
-                        <div class="d-flex gap-2 flex-wrap justify-content-end mt-3">
-                            <button type="button"
-                                    class="btn btn-outline-primary btn-sm"
-                                    data-bs-toggle="modal"
-                                    data-bs-target="#logGoalModal{{goal.id}}"
-                                    title="Log progress">
-                                <i class="bi bi-journal-plus me-1"></i>Log Progress
-                            </button>
-                            <button type="button"
-                                    class="btn btn-outline-primary btn-sm"
-                                    data-bs-toggle="modal"
-                                    data-bs-target="#modifyGoalModal{{goal.id}}"
-                                    title="Edit goal">
-                                <i class="bi bi-pencil me-1"></i>Edit
-                            </button>
-                            <button type="button"
-                                    class="btn btn-outline-primary btn-sm"
-                                    data-bs-toggle="modal"
-                                    data-bs-target="#newSubgoalModal{{goal.id}}"
-                                    title="Add subgoal">
-                                <i class="bi bi-diagram-3 me-1"></i>Add Subgoal
-                            </button>
-                            {% if goal.parent is not none %}
-                            <button type="button"
-                                    class="btn btn-outline-primary btn-sm"
-                                    data-unparent-goal-id="{{ goal.id }}"
-                                    title="Unparent goal">
-                                <i class="bi bi-arrow-up-circle me-1"></i>Unparent
-                            </button>
-                            {% endif %}
-                            <button type="button"
-                                    class="btn btn-outline-danger btn-sm"
-                                    data-bs-toggle="modal"
-                                    data-bs-target="#deleteGoalModal{{ goal.id }}"
-                                    title="Delete goal">
-                                <i class="bi bi-trash me-1"></i>Delete
-                            </button>
-                        </div>
-                    </div>
+                <div class="goal-description">{{ goal.description or "No description provided." }}</div>
+                <small class="text-muted">Last updated: {{ day_label(goal.last_modified.date()) }}</small>
+                <div class="goal-actions">
+                    <button type="button"
+                            class="btn btn-outline-primary btn-sm"
+                            data-bs-toggle="modal"
+                            data-bs-target="#modifyGoalModal{{goal.id}}"
+                            title="Edit goal">
+                        <i class="bi bi-pencil me-1"></i>Edit
+                    </button>
+                    <button type="button"
+                            class="btn btn-outline-primary btn-sm"
+                            data-bs-toggle="modal"
+                            data-bs-target="#newSubgoalModal{{goal.id}}"
+                            title="Add subgoal">
+                        <i class="bi bi-diagram-3 me-1"></i>Add Subgoal
+                    </button>
+                    {% if goal.parent is not none %}
+                    <button type="button"
+                            class="btn btn-outline-primary btn-sm"
+                            data-unparent-goal-id="{{ goal.id }}"
+                            title="Unparent goal">
+                        <i class="bi bi-arrow-up-circle me-1"></i>Unparent
+                    </button>
+                    {% endif %}
+                    <button type="button"
+                            class="btn btn-outline-danger btn-sm"
+                            data-bs-toggle="modal"
+                            data-bs-target="#deleteGoalModal{{ goal.id }}"
+                            title="Delete goal">
+                        <i class="bi bi-trash me-1"></i>Delete
+                    </button>
                 </div>
+                <h4 class="goal-group-label mt-3">Progress</h4>
+                <form action="{{ url_for('.goals.log_goal', goal_id=goal.id) }}" method="post" class="goal-log-form" data-async-mutation>
+                    <textarea class="form-control" name="log" rows="1" placeholder="Add progress…" aria-label="Add progress to {{ goal.name }}" required></textarea>
+                    <button type="submit" class="btn btn-primary">Add</button>
+                </form>
+                {{ goal_logs(goal, editable=true) }}
                 {% if goal.children %}
                 <div class="mt-3">
-                    <h6 class="text-muted mb-2"><i class="bi bi-diagram-3 me-1"></i>Subgoals</h6>
+                    <h4 class="goal-group-label">Subgoals</h4>
                     {% for child_id in goal.children %}
                         {% if child_id in all_goals %}
-                            {{ render_goal(all_goals[child_id], all_goals, depth + 1) }}
+                            {{ render_goal(all_goals[child_id], all_goals) }}
                         {% endif %}
                     {% endfor %}
                 </div>
@@ -192,44 +184,6 @@
     </div>
 </div>
 
-<!-- Log Goal Modal -->
-<div class="modal fade" id="logGoalModal{{goal.id}}" tabindex="-1" aria-labelledby="logModalLabel{{goal.id}}" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content border-0 shadow modal-content-honeydew">
-            <div class="modal-header text-white modal-header-sage">
-                <h1 class="modal-title fs-5" id="logModalLabel{{goal.id}}">
-                    <i class="bi bi-journal-plus me-2"></i>Log Progress
-                </h1>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <form action="{{ url_for('.goals.log_goal', goal_id=goal.id) }}" method="post" data-async-mutation>
-                <div class="modal-body p-4">
-                    <div class="mb-3">
-                        <label for="goal-desc-{{goal.id}}" class="form-label fw-semibold goal-modal-label">
-                            <i class="bi bi-info-circle me-1"></i>Goal Description
-                        </label>
-                        <div class="form-control text-muted goal-description-preview">{{ goal.description or 'No description provided.' }}</div>
-                    </div>
-                    <div class="mb-3">
-                        <label for="log-{{goal.id}}" class="form-label fw-semibold goal-modal-label">
-                            <i class="bi bi-pencil-square me-1"></i>Progress Log
-                        </label>
-                        <textarea class="form-control textarea-sm" name="log" id="log-{{goal.id}}" rows="5" placeholder="Describe the progress you've made on this goal..." required></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer modal-footer-soft">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
-                        <i class="bi bi-x-circle me-1"></i>Cancel
-                    </button>
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-check-circle me-1"></i>Save Log
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
 <!-- New Subgoal Modal -->
 <div class="modal fade" id="newSubgoalModal{{goal.id}}" tabindex="-1" aria-labelledby="newSubgoalModalLabel{{goal.id}}" aria-hidden="true">
     <div class="modal-dialog modal-lg">
@@ -246,7 +200,7 @@
                     <div class="form-floating mb-3">
                         <input type="text" class="form-control" name="name" id="subgoal-name-{{goal.id}}" placeholder="Enter subgoal name" required>
                         <label for="subgoal-name-{{goal.id}}">
-                            <i class="bi bi-target me-2 text-sage"></i>Subgoal Name
+                            <i class="bi bi-bullseye me-2 text-sage"></i>Subgoal Name
                         </label>
                     </div>
                     <div class="form-floating mb-3">
@@ -280,19 +234,13 @@
 {% endfor %}
 {% endmacro %}
 
-{% for dated_goal_block in dated_goal_blocks %}
-<div class="card shadow-sm my-3 dated-goal-card">
-    <div class="card-header dated-goal-header">
-        <h5 class="text-white mb-0">
-            <i class="bi bi-calendar-event me-2"></i>{{ dated_goal_block[0] }}
-        </h5>
-    </div>
-    <div class="card-body p-3">
-        {% for goal in dated_goal_block[1] %}
-        {{ render_goal(goal, all_goals) }}
-        {% endfor %}
-    </div>
-</div>
+{% for label, goals in dated_goal_blocks %}
+<section class="goal-group" data-goal-group="{{ label }}">
+    <h2 class="goal-group-label">{{ label }}</h2>
+    {% for goal in goals %}
+    {{ render_goal(goal, all_goals) }}
+    {% endfor %}
+</section>
 {% endfor %}
 
 <!-- Modals -->

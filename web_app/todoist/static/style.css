@@ -1,31 +1,5 @@
 /* Todoist - Honeydew Theme Enhancements */
 
-/* Custom accordion styling for honeydew theme */
-.accordion-button {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  border-radius: 12px !important;
-}
-
-.accordion-button:not(.collapsed) {
-  color: var(--hw-sage-dark, #6B8E5A);
-  background: linear-gradient(135deg, rgba(135, 168, 120, 0.1) 0%, rgba(168, 198, 134, 0.1) 100%) !important;
-  box-shadow: none;
-}
-
-.accordion-button:focus {
-  box-shadow: 0 0 0 0.25rem rgba(135, 168, 120, 0.25);
-}
-
-/* Goal cards with honeydew accents */
-.goal-card {
-  border-left: 4px solid var(--hw-sage, #87A878);
-  transition: all 0.3s ease;
-}
-
-.goal-card:hover {
-  border-left-color: var(--hw-sage-dark, #6B8E5A);
-}
-
 .goal-tree {
   margin-left: 0;
 }
@@ -38,25 +12,7 @@
   position: relative;
 }
 
-.goal-accordion-item {
-  border: none;
-  border-radius: var(--hw-radius-md);
-  overflow: hidden;
-  background: white;
-}
-
-.goal-accordion-button {
-  background: var(--hw-bg-secondary);
-  border: none;
-  padding: 0.75rem 1rem;
-  border-radius: var(--hw-radius-md);
-  cursor: grab;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.goal-accordion-button:active {
+.goal-draggable .goal-accordion-button:active {
   cursor: grabbing;
 }
 
@@ -88,8 +44,89 @@
   cursor: grabbing;
 }
 
-.goal-title-wrap {
+.goal-group {
+  margin-top: var(--hw-space-6);
+}
+
+.goal-group-label {
+  margin: 0 0 var(--hw-space-2);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--hw-text-secondary);
+}
+
+.goal-accordion-item {
   overflow: hidden;
+  border: 1px solid var(--hw-border);
+  border-radius: var(--hw-radius-md);
+  background: var(--hw-surface);
+}
+
+.goal-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.goal-row .accordion-header {
+  flex: 1;
+  min-width: 0;
+}
+
+.goal-check-target {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  cursor: pointer;
+}
+
+.goal-state-check {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  border-color: var(--hw-sage);
+  cursor: pointer;
+}
+
+.goal-state-check:checked {
+  background-color: var(--hw-sage-dark);
+  border-color: var(--hw-sage-dark);
+}
+
+.goal-state-check:focus-visible {
+  border-color: var(--hw-sage-dark);
+  box-shadow: var(--hw-shadow-glow);
+}
+
+.goal-accordion-button:not(.collapsed) {
+  background: none;
+}
+
+.goal-accordion-button {
+  min-height: 48px;
+  padding: 0.625rem 1rem;
+}
+
+.goal-row .goal-accordion-button {
+  padding-left: 0.25rem;
+}
+
+.goal-draggable .goal-accordion-button {
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.goal-title-wrap {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  margin-right: var(--hw-space-2);
 }
 
 .goal-title {
@@ -98,25 +135,108 @@
   white-space: nowrap;
 }
 
-.goal-child-count {
-  background: var(--hw-sage);
-  font-size: 0.7em;
+.goal-accordion-button:not(.collapsed) .goal-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.goal-state-check {
-  width: 1.25em;
-  height: 1.25em;
-  border-color: var(--hw-sage);
-  accent-color: var(--hw-sage);
+.is-completed > .goal-row .goal-title {
+  color: var(--hw-text-secondary);
+  text-decoration: line-through;
+}
+
+.goal-state-badge {
+  background: var(--hw-gold-soft);
+  color: var(--hw-forest);
+}
+
+.goal-closed-date {
+  font-family: 'Nunito', sans-serif;
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--hw-space-2);
+  color: var(--hw-text-secondary);
 }
 
 .goal-accordion-body {
-  background: rgba(250, 249, 246, 0.6);
-  padding: 1rem 1.25rem;
+  padding: var(--hw-space-2) var(--hw-space-4) var(--hw-space-4);
 }
 
-.goal-card-title {
-  color: var(--hw-sage-dark);
+.goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hw-space-2);
+  margin-top: var(--hw-space-4);
+}
+
+.goal-log-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--hw-space-2);
+}
+
+.goal-log-form textarea {
+  field-sizing: content; /* grows with the text where supported; resizable elsewhere */
+  min-height: 44px;
+  max-height: 12rem;
+}
+
+.goal-logs {
+  margin: var(--hw-space-4) 0 0 var(--hw-space-1);
+  padding: 0;
+  border-left: 2px solid var(--hw-border);
+  list-style: none;
+}
+
+.goal-log {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  padding: 0 0 var(--hw-space-4) var(--hw-space-4);
+}
+
+.goal-log:last-child {
+  padding-bottom: 0;
+}
+
+.goal-log::before {
+  content: "";
+  position: absolute;
+  top: 0.4rem;
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--hw-radius-full);
+  background: var(--hw-sage);
+}
+
+.goal-log-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.goal-log-date {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--hw-text-secondary);
+}
+
+.goal-log-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.goal-log-edit {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--hw-text-secondary);
+}
+
+.goal-child-count {
+  background: var(--hw-sage);
+  font-size: 0.7em;
 }
 
 .goal-description {
@@ -130,20 +250,18 @@
     margin-left: 10px;
   }
 
-  .goal-accordion-button {
-    min-height: 44px;
-    padding: 0.75rem;
+  .goal-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .goal-actions .btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 
 .goal-modal-label {
   color: var(--hw-sage-dark);
-}
-
-.goal-description-preview {
-  min-height: 80px;
-  white-space: pre-line;
-  background: rgba(135, 168, 120, 0.05);
 }
 
 .goal-warning {
@@ -159,17 +277,6 @@
   font-size: 0.9em;
 }
 
-.dated-goal-card {
-  background: linear-gradient(135deg, rgba(135, 168, 120, 0.07) 0%, rgba(168, 198, 134, 0.07) 100%);
-  border-radius: var(--hw-radius-lg);
-}
-
-.dated-goal-header {
-  background: linear-gradient(135deg, var(--hw-sage) 0%, var(--hw-sage-dark) 100%);
-  border: none;
-  border-radius: var(--hw-radius-lg) var(--hw-radius-lg) 0 0;
-}
-
 .goal-action-wrap {
   max-width: 480px;
 }
@@ -177,14 +284,6 @@
 .goal-velocity-card {
   border-radius: var(--hw-radius-lg);
   overflow: hidden;
-}
-
-/* Chart container styling */
-.chart-container {
-  background: rgba(255, 255, 255, 0.8);
-  border-radius: 16px;
-  min-height: 400px;
-  padding: 1.5rem;
 }
 
 /* Form floating labels with icons */

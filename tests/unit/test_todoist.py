@@ -2,22 +2,27 @@
 
 import pytest
 from unittest.mock import Mock, patch
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
+from web_app.maintenance import get_maintenance_jobs
 from web_app.users import User
 from web_app.todoist import (
     _get_filtered_summary_goals,
     _goals_to_blocks,
-    _get_completed_goals,
-    _completed_goals_to_blocks
 )
-from web_app.todoist.data_interface import Goal, GoalState, Goals
+from web_app.todoist.data_interface import DataInterface, Goal, GoalState, Goals
+from web_app.todoist.visualiser import get_completions_per_week
 
 
 @pytest.fixture
 def test_user():
     """Create a test user"""
     return User(username='testuser', password='testpass', folder='test_folder', is_admin=False)
+
+
+@pytest.fixture
+def auth_mock(test_user, auth_loader):
+    return auth_loader(test_user)
 
 
 @pytest.fixture
@@ -95,93 +100,124 @@ class TestTodoistHelperFunctions:
 
         assert goals[0].id == 1  # older_parent sorts first because its child is most recent
 
-    def test_goals_to_blocks_empty(self):
-        """Test goals_to_blocks with empty list"""
-        blocks = _goals_to_blocks([])
-        assert blocks == []
+    def test_goals_are_grouped_by_recent_day_then_month(self):
+        now = datetime.now()
+        dates = [now, now, now - timedelta(days=1), datetime(2025, 3, 20), datetime(2025, 3, 2), datetime(2025, 1, 5)]
+        goals = [Goal(id=i, name=str(i), state=GoalState.ACTIVE, last_modified=d) for i, d in enumerate(dates)]
 
-    def test_goals_to_blocks_single_goal(self, test_goal):
-        """Test goals_to_blocks with single goal"""
-        blocks = _goals_to_blocks([test_goal])
-        assert len(blocks) == 1
-        assert len(blocks[0][1]) == 1
+        blocks = _goals_to_blocks(goals, lambda goal: goal.last_modified)
+        assert [(label, [goal.id for goal in group]) for label, group in blocks] == [
+            ('Today', [0, 1]), ('Yesterday', [2]), ('March 2025', [3, 4]), ('January 2025', [5])]
 
-    def test_goals_to_blocks_multiple_same_date(self, test_goal):
-        """Test goals_to_blocks with multiple goals on same date"""
-        goal1 = test_goal
-        goal2 = Goal(
-            id=2,
-            name='Another goal',
-            state=GoalState.ACTIVE,
-            last_modified=goal1.last_modified
-        )
-        
-        blocks = _goals_to_blocks([goal1, goal2])
-        assert len(blocks) == 1
-        assert len(blocks[0][1]) == 2
 
-    def test_goals_to_blocks_multiple_dates(self, test_goal):
-        """Test goals_to_blocks with goals on different dates"""
-        goal1 = test_goal
-        goal2 = Goal(
-            id=2,
-            name='Another goal',
-            state=GoalState.ACTIVE,
-            last_modified=goal1.last_modified + timedelta(days=1)
-        )
-        
-        blocks = _goals_to_blocks([goal1, goal2])
-        assert len(blocks) == 2
+@pytest.fixture
+def stored_goals(client, auth_mock, unlocked_keyholder, test_user):
+    """Drive the routes against real, encrypted, isolated storage holding three nested goals."""
+    with client.session_transaction() as sess:
+        sess['_user_id'] = auth_mock.get_id()
+    with DataInterface().edit_goals(test_user) as tld:
+        old = datetime(2025, 3, 1)
+        tld.goals = {
+            0: Goal(id=0, name='Renovate', state=GoalState.COMPLETED, completion_date=old, children=[1]),
+            1: Goal(id=1, name='Choose tiles', state=GoalState.FAILED, last_modified=old, parent=0),
+            2: Goal(id=2, name='Learn Japanese', state=GoalState.BACKLOGGED),
+        }
+    return lambda: DataInterface().load_goals(test_user).goals
 
-    @patch('web_app.todoist.DataInterface')
-    def test_get_completed_goals(self, mock_di, test_user, test_goals):
-        """Test getting completed goals"""
-        mock_instance = Mock()
-        mock_instance.load_goals.return_value = test_goals
-        mock_di.return_value = mock_instance
 
-        goals = _get_completed_goals(test_user)
-        
-        # Should only return completed goals
-        assert all(goal.state == GoalState.COMPLETED for goal in goals)
+def test_toggle_sets_requested_state_from_any_state(client, stored_goals):
+    def toggle(goal_id, state):
+        return client.post('/todoist/goal/toggle_state', json={'goal_id': goal_id, 'state': state}).status_code
 
-    def test_completed_goals_to_blocks_empty(self):
-        """Test completed_goals_to_blocks with empty list"""
-        blocks = _completed_goals_to_blocks([])
-        assert blocks == []
+    assert toggle(2, True) == 200
+    completed_at = stored_goals()[2].completion_date
+    assert stored_goals()[2].state == GoalState.COMPLETED and completed_at
+    assert toggle(2, True) == 200  # repeating a request does not flip the goal back
+    assert stored_goals()[2].completion_date == completed_at
+    assert toggle(2, False) == 200
+    assert (stored_goals()[2].state, stored_goals()[2].completion_date) == (GoalState.ACTIVE, None)
+    assert toggle(99, True) == 404
 
-    def test_completed_goals_to_blocks_single_goal(self):
-        """Test completed_goals_to_blocks with single goal"""
-        goal = Goal(
-            id=1,
-            name='Completed',
-            state=GoalState.COMPLETED,
-            completion_date=datetime(2026, 2, 1),
-            last_modified=datetime.now()
-        )
-        blocks = _completed_goals_to_blocks([goal])
-        assert len(blocks) == 1
-        assert len(blocks[0][1]) == 1
 
-    def test_completed_goals_to_blocks_multiple_dates(self):
-        """Test completed_goals_to_blocks with multiple dates"""
-        goal1 = Goal(
-            id=1,
-            name='Goal 1',
-            state=GoalState.COMPLETED,
-            completion_date=datetime(2026, 2, 1),
-            last_modified=datetime.now()
-        )
-        goal2 = Goal(
-            id=2,
-            name='Goal 2',
-            state=GoalState.COMPLETED,
-            completion_date=datetime(2026, 2, 2),
-            last_modified=datetime.now()
-        )
-        
-        blocks = _completed_goals_to_blocks([goal1, goal2])
-        assert len(blocks) == 2
+def test_closed_goals_can_be_reopened_with_their_closed_parents(client, stored_goals):
+    page = client.get('/todoist/completed_goals').data.decode()
+    assert 'Choose tiles' in page and 'Failed' in page
+    assert 'Choose tiles' not in client.get('/todoist/').data.decode()
+
+    assert client.post('/todoist/goal/reopen?goal_id=1').location == '/todoist/completed_goals'
+    assert {goal.state for goal_id, goal in stored_goals().items() if goal_id != 2} == {GoalState.ACTIVE}
+    assert 'Choose tiles' in client.get('/todoist/').data.decode()
+
+
+def test_progress_logs_can_be_added_edited_and_deleted(client, stored_goals):
+    def logs():
+        return [log.text for log in stored_goals()[2].logs]
+
+    client.post('/todoist/goal/log?goal_id=2', data={'log': 'Café lesson 🎉\r\nsee https://example.com/a <b>'})
+    client.post('/todoist/goal/log?goal_id=2', data={'log': 'Second'})
+    client.post('/todoist/goal/log?goal_id=2', data={'log': '  '})
+    assert logs() == ['Café lesson 🎉\nsee https://example.com/a <b>', 'Second']
+    assert stored_goals()[2].description == ''
+
+    page = client.get('/todoist/').data.decode()
+    assert page.index('>Second</div>') < page.index('Café lesson 🎉')  # newest first
+    assert '<a href="https://example.com/a"' in page and '&lt;b&gt;' in page
+
+    first, second = stored_goals()[2].logs
+    client.post('/todoist/goal/log/edit', data={'goal_id': '2', 'log_id': second.id, 'log': 'Second, fixed'})
+    client.post('/todoist/goal/log/delete', data={'goal_id': '2', 'log_id': first.id})
+    client.post('/todoist/goal/log/delete', data={'goal_id': '2', 'log_id': first.id})  # already gone
+    client.post('/todoist/goal/log/edit', data={'goal_id': '2', 'log_id': first.id, 'log': 'x'})
+    assert logs() == ['Second, fixed']
+
+
+def _legacy(day, text, newline='\n'):
+    return newline.join(['', '', '-' * 10, day, text, '-' * 10])
+
+
+def test_log_migration_moves_only_well_formed_logs(stored_goals, test_user):
+    lost_divider = f"\n\n{'-' * 10}\n03/03/2025\nclosing line was deleted"
+    descriptions = {
+        0: 'Plan' + _legacy('01/03/2025', 'one\n\nparagraph two') + _legacy('02/03/2025', 'two') + '\n\nmy own footer',
+        # Saving the edit form turns newlines into CRLF and drops the first one.
+        1: (_legacy('01/03/2025', 'web', '\r\n') + _legacy('02/03/2025', 'later', '\r\n'))[2:],
+        2: 'Keep' + _legacy('99/99/2025', 'bad date') + _legacy('01/03/2025', ' ')
+           + lost_divider + _legacy('04/03/2025', 'good'),
+    }
+    with DataInterface().edit_goals(test_user) as tld:
+        for goal_id, description in descriptions.items():
+            tld.goals[goal_id].description = description
+        tld.goals[0].add_log('written after the update')
+        before = {goal.id: goal.last_modified for goal in tld.goals.values()}
+
+    run = get_maintenance_jobs()['todoist-extract-logs'].run
+    preview = run(True)
+    assert '5 progress log(s)' in preview.summary and len(preview.details) == 3
+    assert {i: goal.description for i, goal in stored_goals().items()} == descriptions
+
+    run(False)
+    goals = stored_goals()
+    assert goals[0].description == 'Plan\n\nmy own footer'
+    assert [log.text for log in goals[0].logs] == ['one\n\nparagraph two', 'two', 'written after the update']
+    assert goals[0].logs[1].created_at == datetime(2025, 3, 2)
+    assert (goals[1].description, [log.text for log in goals[1].logs]) == ('', ['web', 'later'])
+    assert goals[2].description == descriptions[2].removesuffix(_legacy('04/03/2025', 'good'))
+    assert [log.text for log in goals[2].logs] == ['good']
+    assert {goal.id: goal.last_modified for goal in goals.values()} == before
+
+    assert run(False).details == []
+    assert stored_goals() == goals
+
+
+def test_velocity_page_charts_a_single_completion(client, stored_goals):
+    page = client.get('/todoist/visualise/goal_velocity')
+    assert page.status_code == 200 and b'4-week average' in page.data
+
+
+def test_completions_per_week_includes_empty_weeks_up_to_today():
+    completions = [date(2026, 2, 8), date(2026, 2, 2), date(2026, 2, 16)]
+    assert get_completions_per_week(completions, date(2026, 2, 25)) == {
+        date(2026, 2, 2): 2, date(2026, 2, 9): 0, date(2026, 2, 16): 1, date(2026, 2, 23): 0}
 
 
 def test_goal_mutations_use_partial_page_updates():

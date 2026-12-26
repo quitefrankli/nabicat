@@ -1,14 +1,5 @@
 /* Metrics - Honeydew Theme Enhancements */
 
-/* Chart containers with honeydew theme */
-.chart-container {
-  background: rgba(255, 255, 255, 0.9);
-  border-radius: var(--hw-radius-lg);
-  min-height: 400px;
-  padding: 1.5rem;
-  box-shadow: var(--hw-shadow-md);
-}
-
 .metric-modal-body {
   padding: 2rem;
 }
@@ -39,22 +30,119 @@
 }
 
 .metric-accordion-item {
+  margin: 0;
   border: none;
+}
+
+.metric-row {
+  display: flex;
+  align-items: center;
+}
+
+.metric-row .accordion-header {
+  flex: 1;
+  min-width: 0;
 }
 
 .metric-accordion-button {
-  background: var(--hw-gradient-soft);
-  border: none;
-  padding: 1.25rem 1.5rem;
+  gap: var(--hw-space-4);
+  padding: var(--hw-space-4);
 }
 
-.metric-icon-lg {
-  font-size: 1.5rem;
+.metric-accordion-button:not(.collapsed) {
+  background: none;
+}
+
+.metric-summary {
+  flex: 1;
+  min-width: 0;
+  font-family: 'Nunito', sans-serif;
+}
+
+.metric-name {
+  display: block;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.metric-latest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--hw-space-3);
+  margin-top: var(--hw-space-1);
+  color: var(--hw-text-secondary);
+}
+
+.metric-latest strong {
+  color: var(--hw-text-primary);
+  font-size: 1.125rem;
+}
+
+.metric-sparkline {
+  flex: none;
+  width: 160px;
+  height: 40px;
+  overflow: visible;
+}
+
+.metric-sparkline polyline {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.metric-log-button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  margin-right: var(--hw-space-4);
 }
 
 .metric-accordion-body {
-  background: rgba(250, 249, 246, 0.6);
-  padding: 1.5rem;
+  padding: var(--hw-space-4);
+}
+
+.metric-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hw-space-2);
+  margin-bottom: var(--hw-space-4);
+}
+
+.metric-data-list {
+  max-height: 300px;
+  overflow-y: auto;
+  background: var(--hw-white);
+}
+
+.metric-point-edit {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--hw-text-secondary);
+}
+
+@media (max-width: 768px) {
+  .metric-accordion-button {
+    flex-wrap: wrap;
+    gap: var(--hw-space-2);
+  }
+
+  .metric-sparkline {
+    order: 1;
+    width: 100%;
+    height: 32px;
+  }
+
+  .metric-log-button {
+    align-self: flex-start;
+    margin-top: var(--hw-space-4);
+    padding: 0;
+  }
 }
 
 .metric-description-alert {
@@ -62,19 +150,8 @@
   border-color: var(--hw-sage) !important;
 }
 
-.metric-data-list {
-  max-height: 250px;
-  overflow-y: auto;
-  background: white;
-}
-
 .metric-empty-icon {
   font-size: 4rem;
-}
-
-/* Plotly chart customizations */
-.js-plotly-plot .plotly .main-svg {
-  border-radius: 12px;
 }
 
 .metric-note-textarea {

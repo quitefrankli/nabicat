@@ -47,13 +47,11 @@ class TestHelpers:
             result = from_req('test_key')
             assert result == 'test_value'
 
-    def test_from_req_removes_non_ascii(self, app_context):
-        """Test from_req removes non-ASCII characters"""
+    def test_from_req_keeps_non_ascii(self, app_context):
+        """Test from_req keeps accents and emoji"""
         with app_context.test_request_context(method='POST', data={'test_key': 'value_with_émoji_🎉'}):
             result = from_req('test_key')
-            # Non-ASCII characters should be removed
-            assert 'é' not in result
-            assert '🎉' not in result
+            assert result == 'value_with_émoji_🎉'
 
 
 class TestCanonicalRoutes:

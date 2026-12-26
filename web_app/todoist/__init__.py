@@ -3,9 +3,11 @@ import logging
 
 from flask import render_template, Blueprint, request, jsonify
 from typing import * # type: ignore
-from datetime import datetime, date
+from datetime import datetime, timedelta
+from itertools import groupby
 
 from web_app.config import ConfigManager
+from web_app.dates import day_label
 from web_app.auth import cur_user
 from web_app.blueprint_registration import require_login_blueprint
 from web_app.users import User
@@ -30,6 +32,7 @@ def inject_app_name():
     todoist_config = ConfigManager().todoist
     return dict(
         app_name='Todoist',
+        day_label=day_label,
         todoist_drag_config={
             'holdMs': todoist_config.goal_drag_hold_ms,
             'moveThresholdPx': todoist_config.goal_drag_move_threshold_px,
@@ -41,6 +44,13 @@ require_login_blueprint(todoist_api)
 
 def get_default_redirect():
     return flask.redirect(flask.url_for('.summary_goals'))
+
+def _last_activity(goal: Goal, all_goals: Dict[int, Goal]) -> datetime:
+    """When the goal or any goal under it last changed."""
+    return max([goal.last_modified, *(
+        _last_activity(all_goals[child_id], all_goals)
+        for child_id in goal.children if child_id in all_goals
+    )])
 
 def _get_filtered_summary_goals(user: User) -> Tuple[List[Goal], Dict[int, Goal]]:
     """Get filtered top-level summary goals and all goals dict."""
@@ -58,55 +68,32 @@ def _get_filtered_summary_goals(user: User) -> Tuple[List[Goal], Dict[int, Goal]
             return False
         return True
 
-    def max_last_modified(goal: Goal) -> float:
-        ts = goal.last_modified.timestamp()
-        for child_id in goal.children:
-            if child_id in all_goals:
-                ts = max(ts, max_last_modified(all_goals[child_id]))
-        return ts
-
     goals = [goal for goal in all_goals.values() if should_render(goal)]
-    goals.sort(key=max_last_modified, reverse=True)
+    goals.sort(key=lambda goal: _last_activity(goal, all_goals), reverse=True)
     return goals, all_goals
 
-def _goals_to_blocks(goals: List[Goal]) -> List[Tuple[str, List[Goal]]]:
-    """Convert a list of goals to dated goal blocks."""
-    goal_blocks = []
-    last_date_label: date | None = None
-    for goal in goals:
-        goal_date = goal.last_modified.date()
-        if last_date_label != goal_date:
-            last_date_label = goal_date
-            goal_blocks.append((last_date_label.strftime("%d/%m/%Y"), [goal]))
-        else:
-            goal_blocks[-1] = (goal_blocks[-1][0], goal_blocks[-1][1] + [goal])
-    return goal_blocks
+def _goals_to_blocks(goals: List[Goal], date_of: Callable[[Goal], datetime]) -> List[Tuple[str, List[Goal]]]:
+    """Group goals, sorted newest first by `date_of`, under Today, Yesterday or their month."""
+    recent_days = [datetime.now().date() - timedelta(days=days) for days in (0, 1)]
 
-def _get_completed_goals(user: User) -> List[Goal]:
-    """Get all completed goals."""
-    goals = list(DataInterface().load_goals(user).goals.values())
-    goals = [goal for goal in goals if goal.state == GoalState.COMPLETED]
-    goals.sort(key=lambda goal: goal.completion_date.timestamp(), reverse=True) # type: ignore
+    def label(goal: Goal) -> str:
+        day = date_of(goal).date()
+        return day_label(day) if day in recent_days else f"{day:%B %Y}"
+
+    return [(name, list(group)) for name, group in groupby(goals, key=label)]
+
+def _get_closed_goals(user: User) -> List[Goal]:
+    """Get all completed and failed goals, most recently closed first."""
+    goals = [goal for goal in DataInterface().load_goals(user).goals.values()
+             if goal.state in (GoalState.COMPLETED, GoalState.FAILED)]
+    goals.sort(key=lambda goal: goal.closed_at, reverse=True)
     return goals
-
-def _completed_goals_to_blocks(goals: List[Goal]) -> List[Tuple[str, List[Goal]]]:
-    """Convert completed goals to dated blocks."""
-    goal_blocks = []
-    last_date_label: date | None = None
-    for goal in goals:
-        goal_date = goal.completion_date.date() # type: ignore
-        if last_date_label != goal_date:
-            last_date_label = goal_date
-            goal_blocks.append((last_date_label.strftime("%d/%m/%Y"), [goal]))
-        else:
-            goal_blocks[-1] = (goal_blocks[-1][0], [goal] + goal_blocks[-1][1])
-    return goal_blocks
 
 @todoist_api.route('/')
 def summary_goals():
     goals, all_goals = _get_filtered_summary_goals(cur_user())
     paginated_goals = goals[:PAGE_SIZE]
-    dated_goal_blocks = _goals_to_blocks(paginated_goals)
+    dated_goal_blocks = _goals_to_blocks(paginated_goals, lambda goal: _last_activity(goal, all_goals))
     return render_template('summary_goals_page.html',
                            dated_goal_blocks=dated_goal_blocks,
                            all_goals=all_goals,
@@ -114,9 +101,9 @@ def summary_goals():
 
 @todoist_api.route('/completed_goals')
 def completed_goals():
-    goals = _get_completed_goals(cur_user())
+    goals = _get_closed_goals(cur_user())
     paginated_goals = goals[:PAGE_SIZE]
-    goal_blocks = _completed_goals_to_blocks(paginated_goals)
+    goal_blocks = _goals_to_blocks(paginated_goals, lambda goal: goal.closed_at)
     return render_template('completed_goals_page.html', 
                            dated_goal_blocks=goal_blocks, 
                            has_more=len(goals) > PAGE_SIZE)
@@ -126,7 +113,7 @@ def api_summary_goals_page():
     page = int(request.args.get('page', 0))
     goals, all_goals = _get_filtered_summary_goals(cur_user())
     paginated_goals = goals[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-    goal_blocks = _goals_to_blocks(paginated_goals)
+    goal_blocks = _goals_to_blocks(paginated_goals, lambda goal: _last_activity(goal, all_goals))
     has_more = (page + 1) * PAGE_SIZE < len(goals)
 
     html = render_template('summary_goals.html', dated_goal_blocks=goal_blocks, all_goals=all_goals)
@@ -135,9 +122,9 @@ def api_summary_goals_page():
 @todoist_api.route('/api/completed_goals_page', methods=['GET'])
 def api_completed_goals_page():
     page = int(request.args.get('page', 0))
-    goals = _get_completed_goals(cur_user())
+    goals = _get_closed_goals(cur_user())
     paginated_goals = goals[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-    goal_blocks = _completed_goals_to_blocks(paginated_goals)
+    goal_blocks = _goals_to_blocks(paginated_goals, lambda goal: goal.closed_at)
     has_more = (page + 1) * PAGE_SIZE < len(goals)
 
     html = render_template('completed_goals.html', dated_goal_blocks=goal_blocks)
@@ -147,8 +134,8 @@ def api_completed_goals_page():
 def visualise_goal_velocity():
     tld = DataInterface().load_goals(cur_user())
     goals = [goal for goal in tld.goals.values() if goal.state == GoalState.COMPLETED]
-    if len(goals) < 2:
-        flask.flash('Too few completeed goals to visualise', category='error')
+    if not goals:
+        flask.flash('Complete a goal to see your velocity', category='error')
         return get_default_redirect()
     
     try:
@@ -158,7 +145,7 @@ def visualise_goal_velocity():
             "todoist", "todoist.velocity_plot_failed",
             level=logging.ERROR, exc_info=e, error_type=type(e).__name__,
         )
-        flask.flash('Failed to plot velocity, try completing more goals and/or wait a couple days', category='error')
+        flask.flash('Failed to plot velocity', category='error')
         return get_default_redirect()
 
     return render_template('goal_velocity.html', plot=embeddable_plotly_html)

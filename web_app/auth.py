@@ -94,8 +94,7 @@ def init_auth(app) -> None:
     limiter.init_app(app)
 
 def from_req(key: str) -> str:
-    val = request.form[key] if key in request.form else request.args[key]
-    return val.encode('ascii', 'ignore').decode('ascii')
+    return request.form[key] if key in request.form else request.args[key]
 
 def cur_user() -> User:
     if not isinstance(flask_login.current_user, User):

@@ -14,17 +14,16 @@ function toggleGoalState(switchElement, goalId) {
 		},
 		body: JSON.stringify(data)
 	})
-	.then(response => response.json())
-	.then(data => {
-		if (data["success"]) {
-			console.log("Goal state toggled successfully");
-		} else {
-			console.error("Failed to toggle goal state");
-		}
+	.then(response => {
+		if (!response.ok) throw new Error('The goal could not be updated.');
+		const item = switchElement.closest('.goal-accordion-item');
+		item.classList.toggle('is-completed', state);
+		item.querySelector(':scope > .goal-row [data-goal-state-badge]')?.remove();
 	})
 	.catch((error) => {
 		console.error("Failed to toggle goal state", error);
-        switchElement.checked = !state; // Revert the switch state on error
+		switchElement.checked = !state; // Revert the switch state on error
+		alert(error.message);
 	});
 }
 
@@ -93,7 +92,6 @@ function startGoalPress(item, clientX, clientY) {
 
 function startGoalMousePress(event, item) {
 	if (event.button !== 0) return;
-	if (event.target.closest('.form-check, input, textarea, select, a')) return;
 
 	startGoalPress(item, event.clientX, event.clientY);
 	document.addEventListener('mousemove', handleGoalMouseMove);
@@ -102,7 +100,6 @@ function startGoalMousePress(event, item) {
 
 function startGoalTouchPress(event, item) {
 	if (event.touches.length !== 1) return;
-	if (event.target.closest('.form-check, input, textarea, select, a')) return;
 
 	const touch = event.touches[0];
 	startGoalPress(item, touch.clientX, touch.clientY);
@@ -293,13 +290,24 @@ document.addEventListener('submit', async event => {
 	if (!form) return;
 	event.preventDefault();
 	const submitButton = event.submitter;
+	if (submitButton?.dataset.confirm && !confirm(submitButton.dataset.confirm)) return;
+	const action = submitButton?.hasAttribute('formaction') ? submitButton.formAction : form.action;
 	if (submitButton) submitButton.disabled = true;
 	try {
-		await refreshTodoistPage(form.action, { method: form.method, body: new FormData(form) });
+		await refreshTodoistPage(action, { method: form.method, body: new FormData(form) });
 	} catch (error) {
 		if (submitButton) submitButton.disabled = false;
 		alert(error.message);
 	}
+});
+
+document.addEventListener('show.bs.modal', event => {
+	if (event.target.id !== 'editGoalLogModal') return;
+	const log = event.relatedTarget.dataset;
+	const fields = event.target.querySelector('form').elements;
+	fields.goal_id.value = log.goalId;
+	fields.log_id.value = log.logId;
+	fields.log.value = log.logText;
 });
 
 // Pagination. The number of extra pages loaded is tracked on #goals-container
@@ -315,6 +323,20 @@ function loadedGoalPages() {
 	return container ? Number(container.dataset.loadedPages || 0) : 0;
 }
 
+// A date group can continue on the next page: add its goals to the group already shown.
+function appendGoalPage(container, html) {
+	const page = document.createElement('template');
+	page.innerHTML = html;
+	const lastGroup = [...container.querySelectorAll('[data-goal-group]')].at(-1);
+	const nextGroup = page.content.querySelector('[data-goal-group]');
+	if (lastGroup && nextGroup && lastGroup.dataset.goalGroup === nextGroup.dataset.goalGroup) {
+		nextGroup.querySelector('.goal-group-label').remove();
+		lastGroup.append(...nextGroup.childNodes);
+		nextGroup.remove();
+	}
+	container.append(page.content);
+}
+
 async function loadMoreGoals(btn) {
 	const container = document.getElementById('goals-container');
 	const nextPage = loadedGoalPages() + 1;
@@ -324,7 +346,7 @@ async function loadMoreGoals(btn) {
 	try {
 		const response = await fetch(`${LOAD_MORE_ENDPOINTS[btn.dataset.loadMore]}?page=${nextPage}`);
 		const data = await response.json();
-		container.insertAdjacentHTML('beforeend', data.html);
+		appendGoalPage(container, data.html);
 		if (btn.dataset.loadMore === 'summary') initGoalDragAndDrop(container);
 		container.dataset.loadedPages = nextPage;
 		if (!data.has_more) {

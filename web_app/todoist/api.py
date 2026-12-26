@@ -37,6 +37,10 @@ def _serialize_goal(goal: Goal, all_goals: dict[int, Goal], include_children=Tru
         "id": goal.id,
         "name": goal.name,
         "description": goal.description,
+        "logs": [
+            {"id": log.id, "created_at": _date(log.created_at), "text": log.text}
+            for log in goal.logs
+        ],
         "state": goal.state.name.lower(),
         "creation_date": _date(goal.creation_date),
         "completion_date": _date(goal.completion_date),
@@ -353,15 +357,14 @@ def log_goal(goal_id: int):
             goal = goals.goals.get(goal_id)
             if goal is None:
                 return {"error": "not_found", "message": "Goal not found"}, 404
-            date = datetime.now().strftime("%d/%m/%Y")
-            goal.description += f"\n\n{'-' * 10}\n{date}\n{log.strip()}\n{'-' * 10}"
-            goal.last_modified = datetime.now()
+            entry = goal.add_log(log.strip())
             body = {"goal": _serialize_goal(goal, goals.goals)}
         log_event(
             "todoist",
             "todoist.goal_log_appended",
             user=flask.g.oauth_user,
             goal_id=goal_id,
+            log_id=entry.id,
             source="actions",
         )
         return body, 200
@@ -408,6 +411,18 @@ def openapi_schema():
             "completion_date": {"type": ["string", "null"], "format": "date-time"},
             "planned_completion_date": {"type": ["string", "null"], "format": "date-time"},
             "last_modified": {"type": "string", "format": "date-time"},
+            "logs": {
+                "type": "array",
+                "description": "Dated progress notes, oldest first",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "created_at": {"type": "string", "format": "date-time"},
+                        "text": {"type": "string"},
+                    },
+                },
+            },
             "parent_id": {"type": ["integer", "null"]},
             "children": {"type": "array", "items": child_goal_schema},
         },

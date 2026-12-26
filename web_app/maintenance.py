@@ -42,6 +42,7 @@ def get_maintenance_jobs() -> dict[str, MaintenanceJob]:
     # Imported lazily so this module stays importable without loading subapps.
     from web_app.encryption.maintenance import encrypt_plaintext_data
     from web_app.loft.maintenance import backfill_gallery_thumbnails
+    from web_app.todoist.maintenance import extract_goal_logs
 
     jobs = [
         MaintenanceJob(
@@ -58,6 +59,11 @@ def get_maintenance_jobs() -> dict[str, MaintenanceJob]:
             name="remove-orphans",
             description="Remove old data files that no metadata references (File Store, Tubio).",
             run=remove_orphaned_data,
+        ),
+        MaintenanceJob(
+            name="todoist-extract-logs",
+            description="Move progress logs written into Todoist goal descriptions into each goal's own log.",
+            run=extract_goal_logs,
         ),
     ]
     return {job.name: job for job in jobs}

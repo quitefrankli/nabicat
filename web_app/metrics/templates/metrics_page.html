@@ -74,7 +74,7 @@
                     </div>
                 </div>
                 <div class="modal-footer modal-footer-soft">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
                         <i class="bi bi-x-circle me-1"></i>Cancel
                     </button>
                     <button type="submit" class="btn btn-primary">
@@ -172,7 +172,7 @@
                         </div>
                     </div>
                     <div class="modal-footer modal-footer-soft">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
                             <i class="bi bi-x-circle me-1"></i>Cancel
                         </button>
                         <button type="submit" class="btn btn-primary">
@@ -202,7 +202,7 @@
                     <p>Are you sure you want to delete the metric <strong>"{{ metric.name }}"</strong>?</p>
                 </div>
                 <div class="modal-footer modal-footer-soft">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
                         <i class="bi bi-x-circle me-1"></i>Cancel
                     </button>
                     <form action="{{ url_for('.delete_metric', metric_id=metric.id) }}" method="post" data-async-mutation>
@@ -228,10 +228,16 @@
                 <form action="{{ url_for('.log_metric', metric_id=metric.id) }}" method="post" data-async-mutation>
                     <div class="modal-body metric-modal-body">
                         <div class="form-floating mb-3">
-                            <input type="number" step="any" class="form-control" name="value" id="logValue{{ metric.id }}" placeholder="Enter value" required>
+                            <input type="number" step="any" class="form-control" name="value" id="logValue{{ metric.id }}" placeholder="Enter value" required data-initial-focus>
                             <label for="logValue{{ metric.id }}">
                                 <i class="bi bi-123 me-2"></i>Value
                                 {% if metric.unit %} ({{ metric.unit }}){% endif %}
+                            </label>
+                        </div>
+                        <div class="form-floating mb-3">
+                            <input type="datetime-local" class="form-control" name="date" id="logDate{{ metric.id }}">
+                            <label for="logDate{{ metric.id }}">
+                                <i class="bi bi-calendar-event me-2"></i>Date (leave blank for now)
                             </label>
                         </div>
                         {{ subplot_field(metric, 'logSubplot' ~ metric.id, false) }}
@@ -243,7 +249,7 @@
                         {% endif %}
                     </div>
                     <div class="modal-footer modal-footer-soft">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
                             <i class="bi bi-x-circle me-1"></i>Cancel
                         </button>
                         <button type="submit" class="btn btn-primary">
@@ -295,7 +301,7 @@
                             data-confirm="Delete this data point? This cannot be undone.">
                             <i class="bi bi-trash me-1"></i>Delete
                         </button>
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
                             <i class="bi bi-x-circle me-1"></i>Cancel
                         </button>
                         <button type="submit" class="btn btn-primary">
@@ -316,127 +322,108 @@
     <div class="card mb-4 metric-shell-card">
         <div class="accordion" id="accordion{{ metric.id }}">
             <div class="accordion-item metric-accordion-item">
-                <h2 class="accordion-header" id="heading{{ metric.id }}">
+                <div class="metric-row">
+                    <h2 class="accordion-header" id="heading{{ metric.id }}">
+                        <button
+                            class="accordion-button collapsed metric-accordion-button"
+                            type="button"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#collapse{{ metric.id }}"
+                            aria-expanded="false"
+                            aria-controls="collapse{{ metric.id }}">
+                            <span class="metric-summary">
+                                <span class="metric-name">{{ metric.name }}</span>
+                                <span class="metric-latest">
+                                    {% for subplot, points in metric.series().items() %}
+                                    <span>{{ subplot }} <strong>{{ points[-1].display_value }}</strong> {{ metric.unit }}</span>
+                                    {% endfor %}
+                                    <small>{{ day_label(metric.latest_date.date()) if metric.data else 'Nothing logged yet' }}</small>
+                                </span>
+                            </span>
+                            {% set lines = sparkline(metric) %}
+                            {% if lines %}
+                            <svg class="metric-sparkline" viewBox="0 0 {{ config.metrics_sparkline_width }} {{ config.metrics_sparkline_height }}" preserveAspectRatio="none" aria-hidden="true">
+                                {% for line in lines %}
+                                <polyline points="{{ line.points }}" stroke="{{ line.color }}"/>
+                                {% endfor %}
+                            </svg>
+                            {% endif %}
+                        </button>
+                    </h2>
                     <button
-                        class="accordion-button collapsed"
                         type="button"
-                        data-bs-toggle="collapse"
-                        data-bs-target="#collapse{{ metric.id }}"
-                        aria-expanded="false"
-                        aria-controls="collapse{{ metric.id }}"
-                        class="accordion-button collapsed metric-accordion-button">
-                        <div class="d-flex align-items-center w-100">
-                            <i class="bi bi-graph-up-arrow text-sage me-3 metric-icon-lg"></i>
-                            <div>
-                                <h5 class="mb-0 fw-bold">{{ metric.name }}</h5>
-                                {% if metric.unit %}
-                                <small class="text-muted">Units: {{ metric.unit }}</small>
-                                {% endif %}
-                            </div>
-                        </div>
+                        class="btn btn-primary metric-log-button"
+                        data-bs-toggle="modal"
+                        data-bs-target="#logMetricModal{{ metric.id }}"
+                        title="Log value"
+                        aria-label="Log value for {{ metric.name }}">
+                            <i class="bi bi-plus-lg"></i>
                     </button>
-                </h2>
-                <div id="collapse{{ metric.id }}" class="accordion-collapse collapse" aria-labelledby="heading{{ metric.id }}" data-bs-parent="#accordion{{ metric.id }}">
+                </div>
+                <div id="collapse{{ metric.id }}" class="accordion-collapse collapse" aria-labelledby="heading{{ metric.id }}">
                     <div class="accordion-body metric-accordion-body">
-                        <div class="card">
-                            <div class="card-body">
-                                <div class="d-flex justify-content-between align-items-center mb-3">
-                                    <h5 class="card-title text-forest mb-0">
-                                        <i class="bi bi-bar-chart me-2"></i>{{ metric.name }}
-                                    </h5>
-                                    <div class="btn-group" role="group">
-                                        <button
-                                            type="button"
-                                            class="btn btn-outline-danger btn-sm"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#deleteMetricModal{{ metric.id }}"
-                                            title="Delete metric">
-                                                <i class="bi bi-trash"></i>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-outline-primary btn-sm"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#modifyMetricModal{{ metric.id }}"
-                                            title="Edit metric">
-                                                <i class="bi bi-pencil"></i>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {% if metric.description %}
-                                <div class="alert border-start border-4 metric-description-alert" role="alert">
-                                    <i class="bi bi-info-circle text-sage me-2"></i>{{ metric.description }}
-                                </div>
-                                {% endif %}
-
-                                <div class="row mb-3">
-                                    <div class="col-md-8">
-                                        <h6 class="text-muted mb-2">
-                                            <i class="bi bi-clock-history me-1"></i>Recent Data Points
-                                        </h6>
-                                        <div class="border rounded metric-data-list">
-                                            {% if metric.data %}
-                                                {% for index, data_point in metric.indexed_points_newest_first() %}
-                                                <div class="d-flex align-items-start gap-2 p-2">
-                                                    <div class="flex-grow-1">
-                                                        <div class="d-flex justify-content-between align-items-center">
-                                                            <span class="fw-medium">
-                                                                <i class="bi bi-arrow-right me-1 text-sage"></i>
-                                                                {{ data_point.value }}
-                                                                {% if metric.unit %}{{ metric.unit }}{% endif %}
-                                                                {% if data_point.subplot %}
-                                                                <span class="badge bg-honeydew text-forest ms-1">{{ data_point.subplot }}</span>
-                                                                {% endif %}
-                                                            </span>
-                                                            <small class="text-muted">
-                                                                {{ data_point.date.strftime('%d/%m/%Y %H:%M') }}
-                                                            </small>
-                                                        </div>
-                                                        {% if data_point.note %}
-                                                        <small class="d-block text-muted metric-data-note">{{ data_point.note }}</small>
-                                                        {% endif %}
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        class="btn btn-link btn-sm p-0 text-muted"
-                                                        data-bs-toggle="modal"
-                                                        data-bs-target="#editDataPointModal{{ metric.id }}"
-                                                        data-index="{{ index }}"
-                                                        data-original-date="{{ data_point.date.isoformat() }}"
-                                                        data-value="{{ data_point.value }}"
-                                                        data-date="{{ data_point.date.strftime('%Y-%m-%dT%H:%M') }}"
-                                                        data-subplot="{{ data_point.subplot }}"
-                                                        data-note="{{ data_point.note }}"
-                                                        title="Edit data point"
-                                                        aria-label="Edit data point">
-                                                            <i class="bi bi-pencil"></i>
-                                                    </button>
-                                                </div>
-                                                {% endfor %}
-                                            {% else %}
-                                                <div class="p-3 text-center text-muted">
-                                                    <i class="bi bi-inbox me-2"></i>No data points logged yet
-                                                </div>
+                        {% if metric.description %}
+                        <div class="alert border-start border-4 metric-description-alert">
+                            <i class="bi bi-info-circle text-sage me-2"></i>{{ metric.description }}
+                        </div>
+                        {% endif %}
+                        <div class="metric-actions">
+                            {% if metric.data %}
+                            <a class="btn btn-outline-primary btn-sm" href="{{ url_for('.visualise_metric', metric_id=metric.id) }}">
+                                <i class="bi bi-graph-up me-1"></i>View Chart
+                            </a>
+                            {% endif %}
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modifyMetricModal{{ metric.id }}">
+                                <i class="bi bi-pencil me-1"></i>Edit
+                            </button>
+                            <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#deleteMetricModal{{ metric.id }}">
+                                <i class="bi bi-trash me-1"></i>Delete
+                            </button>
+                        </div>
+                        <div class="border rounded metric-data-list">
+                        {% if metric.data %}
+                            {% for index, data_point in metric.indexed_points_newest_first() %}
+                            <div class="d-flex align-items-center gap-2 py-1 ps-2">
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="fw-medium">
+                                            <i class="bi bi-arrow-right me-1 text-sage"></i>
+                                            {{ data_point.display_value }}
+                                            {% if metric.unit %}{{ metric.unit }}{% endif %}
+                                            {% if data_point.subplot %}
+                                            <span class="badge bg-honeydew text-forest ms-1">{{ data_point.subplot }}</span>
                                             {% endif %}
-                                        </div>
+                                        </span>
+                                        <small class="text-muted">
+                                            {{ data_point.date.strftime('%d/%m/%Y %H:%M') }}
+                                        </small>
                                     </div>
-                                    <div class="col-md-4">
-                                        <div class="d-grid gap-2">
-                                            <a class="btn btn-outline-primary" href="{{ url_for('.visualise_metric', metric_id=metric.id) }}">
-                                                <i class="bi bi-graph-up me-2"></i>View Chart
-                                            </a>
-                                            <button
-                                                type="button"
-                                                class="btn btn-primary"
-                                                data-bs-toggle="modal"
-                                                data-bs-target="#logMetricModal{{ metric.id }}">
-                                                    <i class="bi bi-plus-circle me-2"></i>Log Value
-                                            </button>
-                                        </div>
-                                    </div>
+                                    {% if data_point.note %}
+                                    <small class="d-block text-muted metric-data-note">{{ data_point.note }}</small>
+                                    {% endif %}
                                 </div>
+                                <button
+                                    type="button"
+                                    class="btn btn-link p-0 metric-point-edit"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#editDataPointModal{{ metric.id }}"
+                                    data-index="{{ index }}"
+                                    data-original-date="{{ data_point.date.isoformat() }}"
+                                    data-value="{{ data_point.value }}"
+                                    data-date="{{ data_point.date.strftime('%Y-%m-%dT%H:%M') }}"
+                                    data-subplot="{{ data_point.subplot }}"
+                                    data-note="{{ data_point.note }}"
+                                    title="Edit data point"
+                                    aria-label="Edit data point">
+                                        <i class="bi bi-pencil"></i>
+                                </button>
                             </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="p-3 text-center text-muted">
+                                <i class="bi bi-inbox me-2"></i>No data points logged yet
+                            </div>
+                        {% endif %}
                         </div>
                     </div>
                 </div>

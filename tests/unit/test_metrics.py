@@ -244,6 +244,21 @@ def test_edit_and_delete_data_points(client, real_metrics, test_user):
     assert [p.value for p in real_metrics().data] == [72.5]
 
 
+def test_backdated_log_updates_card_summary(client, real_metrics):
+    assert 'Nothing logged yet' in client.get('/metrics/').data.decode()
+
+    client.post('/metrics/log', data={'metric_id': '0', 'value': '120', 'date': ''})
+    client.post('/metrics/log', data={'metric_id': '0', 'value': '95', 'date': '2026-01-30T07:15'})
+    client.post('/metrics/log', data={'metric_id': '0', 'value': '1', 'date': 'not a date'})
+    assert [p.value for p in real_metrics().data] == [120.0, 95.0]
+    assert real_metrics().data[1].date == datetime(2026, 1, 30, 7, 15)
+
+    page = client.get('/metrics/').data.decode()
+    assert '<strong>120</strong>' in page  # the newest date wins, not the last one logged
+    assert '<small>Today</small>' in page
+    assert 'points="0.0,30.0 100.0,0.0"' in page
+
+
 def test_metrics_mutations_use_partial_page_updates():
     template = open('web_app/metrics/templates/metrics_page.html').read()
     script = open('web_app/metrics/static/script.js').read()

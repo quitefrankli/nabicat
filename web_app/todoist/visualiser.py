@@ -1,95 +1,47 @@
+from datetime import date, datetime, timedelta
+from math import ceil
 from typing import * # type: ignore
+
+from pandas import Series
 from plotly import graph_objects
-from plotly.subplots import make_subplots
-from pandas import DataFrame
-from datetime import timedelta, datetime
-from scipy.signal import savgol_filter
 
-from web_app.todoist.data_interface import Goal, GoalState
+from web_app.charts import render_time_chart
+from web_app.config import ConfigManager
+from web_app.todoist.data_interface import Goal
 
 
-def get_immediate_monday(date: datetime) -> datetime:
-    monday = date - timedelta(days=date.weekday())
-    return monday
+def get_completions_per_week(completions: List[date], today: date) -> Dict[date, int]:
+    """Completions for each week, keyed by its Monday, from the first one up to this week."""
+    def monday(day: date) -> date:
+        return day - timedelta(days=day.weekday())
 
-# returns a tuple containing a list of the number of completions per week and a list of the dates of the end of each week
-def get_completions_per_week(completions: List[datetime]) -> Tuple[List[int], List[datetime]]:
-    first_monday = get_immediate_monday(completions[0])
-    last_monday = get_immediate_monday(completions[-1]) + timedelta(weeks=1)
+    weeks: Dict[date, int] = {}
+    week = monday(min(completions))
+    while week <= monday(max(today, *completions)):
+        weeks[week] = 0
+        week += timedelta(weeks=1)
+    for day in completions:
+        weeks[monday(day)] += 1
+    return weeks
 
-    weeks = []
-    completions_per_week = []
 
-    num_days_in_week = 7
+def plot_velocity(completed_goals: List[Goal]) -> str:
+    config = ConfigManager()
+    completions = [goal.closed_at.date() for goal in completed_goals]
+    per_week = get_completions_per_week(completions, datetime.now().date())
+    weeks, counts = list(per_week.keys()), list(per_week.values())
+    average_weeks = config.todoist.velocity_average_weeks
+    average = Series(counts).rolling(average_weeks, min_periods=1).mean()
 
-    curr_monday = first_monday
-    completion_idx = 0
-    while curr_monday < last_monday:
-        next_monday = curr_monday + timedelta(days=num_days_in_week)
-        completions_in_curr_week = 0
-        while completion_idx < len(completions) and completions[completion_idx] < next_monday:
-            completion_idx += 1
-            completions_in_curr_week += 1
-        weeks.append(curr_monday)
-        completions_per_week.append(completions_in_curr_week)
-        curr_monday = next_monday
-
-    return completions_per_week, weeks
-
-def apply_smoothening(completions_per_week: List[int]) -> List[float]:
-    window_size = 7
-    polynomial_order = 1
-    filtered = savgol_filter(completions_per_week, window_size, polynomial_order)
-    return filtered
-
-def calculate_simple_rate(completions: List[datetime]) -> List[float]:
-    if not completions:
-        return []
-    
-    rate = []
-    for completion_date in completions:
-        period = completion_date - completions[0]
-        if period.days < 1:
-            rate.append(0)
-            continue
-        rate.append(len(rate) / (period.days/7.0))
-    return rate
-
-def plot_velocity(goals: List[Goal]) -> str:
-    if not goals:
-        raise RuntimeError("No goals to plot")
-
-    goals = [goal for goal in goals if goal.state == GoalState.COMPLETED]
-    goals.sort(key=lambda goal: goal.completion_date.timestamp())
-    completion_dates = [goal.completion_date for goal in goals]
-
-    completions_per_week, weeks = get_completions_per_week(completion_dates)
-    smoothened = apply_smoothening(completions_per_week)
-
-    df = DataFrame(data={'completion_date': completion_dates, 'completions': range(len(completion_dates))})
-    trace1 = graph_objects.Scatter(x=completion_dates, 
-                                   y=df['completions'], 
-                                   name='cumulative completions',
-                                   line=dict(color='green'))
-    trace4 = graph_objects.Scatter(x=weeks, 
-                                   y=smoothened, 
-                                   name='smooth velocity',
-                                   line=dict(color='blue', 
-                                             shape='spline',
-                                             smoothing=1.3))
-    trace5 = graph_objects.Scatter(x=completion_dates,
-                                   y=calculate_simple_rate(completion_dates),
-                                   name='simple average',
-                                   line=dict(color='red'))
-    fig = make_subplots(specs=[[{"secondary_y": True}]])
-    fig.add_trace(trace1)
-    fig.add_trace(trace4, secondary_y=True)
-    fig.add_trace(trace5, secondary_y=True)
-    fig['layout'].update(title='Goal Completion Velocity')
-    fig.update_xaxes(title_text='Date')
-    fig.update_yaxes(title_text='Cumulative', secondary_y=False)
-    fig.update_yaxes(title_text='Velocity (per week)', secondary_y=True)
-    fig.update_layout(yaxis2=dict(range=[0, max(completions_per_week)]))
-    fig.update_layout(legend=dict(yanchor='top', x=0, y=-0.4))
-    
-    return fig.to_html(full_html=False)
+    fig = graph_objects.Figure()
+    fig.add_trace(graph_objects.Bar(
+        x=weeks, y=counts, name="Goals completed per week",
+        marker=dict(cornerradius=4, opacity=0.5), hovertemplate="Week of %{x|%-d %b %Y}<br>%{y} completed<extra></extra>",
+    ))
+    fig.add_trace(graph_objects.Scatter(
+        x=weeks, y=average.tolist(), name=f"{average_weeks}-week average", mode="lines",
+        hovertemplate="%{y:.1f} per week on average<extra></extra>",
+    ))
+    fig.update_layout(bargap=0.4, hovermode="x")
+    fig.update_yaxes(rangemode="tozero", dtick=max(1, ceil(max(counts) / config.chart_max_count_ticks)))
+    return render_time_chart(fig)

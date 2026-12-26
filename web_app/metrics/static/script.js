@@ -42,3 +42,7 @@ document.addEventListener('show.bs.modal', event => {
 	const subplotSelect = form.querySelector('select[name=subplot]');
 	if (subplotSelect) subplotSelect.value = point.subplot;
 });
+
+document.addEventListener('shown.bs.modal', event => {
+	event.target.querySelector('[data-initial-focus]')?.focus();
+});

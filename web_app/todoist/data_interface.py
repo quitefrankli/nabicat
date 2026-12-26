@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import * # type: ignore
 from enum import Enum
+from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from web_app.users import User
@@ -18,6 +19,12 @@ class GoalState(Enum):
     BACKLOGGED = 3
 
 
+class GoalLog(BaseModel):
+    id: str = Field(default_factory=lambda: uuid4().hex)
+    created_at: datetime = Field(default_factory=lambda: datetime.now())
+    text: str
+
+
 class Goal(BaseModel):
     id: int
     name: str
@@ -29,6 +36,18 @@ class Goal(BaseModel):
     last_modified: datetime = Field(default_factory=lambda: datetime.now())
     parent: Optional[int] = None
     children: List[int] = []
+    logs: List[GoalLog] = []  # oldest first
+
+    def add_log(self, text: str) -> GoalLog:
+        log = GoalLog(text=text)
+        self.logs.append(log)
+        self.last_modified = log.created_at
+        return log
+
+    @property
+    def closed_at(self) -> datetime:
+        """When a completed or failed goal was closed; only completion has its own date."""
+        return self.completion_date or self.last_modified
 
 
 class Goals(BaseModel):

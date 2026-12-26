@@ -374,9 +374,9 @@ def test_actions_create_update_complete_and_log_are_idempotent(
     assert len(stored.goals) == 1
     assert updated.get_json()["goal"]["state"] == "backlogged"
     assert completed.get_json()["goal"]["state"] == "completed"
-    assert logged.get_json()["goal"]["description"].endswith(
-        "Implemented the write endpoints\n----------"
-    )
+    logged_goal = logged.get_json()["goal"]
+    assert logged_goal["description"] == "Initial scope"
+    assert [log["text"] for log in logged_goal["logs"]] == ["Implemented the write endpoints"]
     cached = b"".join(get_redis().get(key) for key in get_redis().keys("nabicat:todoist:idempotency:*"))
     assert b"Ship" not in cached
 

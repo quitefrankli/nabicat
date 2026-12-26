@@ -329,6 +329,12 @@ h6 {
   color: var(--hw-sage);
 }
 
+.btn-outline-primary.active {
+  background: var(--hw-sage-dark);
+  border-color: var(--hw-sage-dark);
+  color: white;
+}
+
 .btn-outline-primary:hover {
   background: var(--hw-sage);
   color: white;
@@ -613,8 +619,27 @@ h6 {
   border-color: var(--hw-sage);
 }
 
+.accordion-button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--hw-sage);
+}
+
 .accordion-button::after {
   filter: hue-rotate(100deg) saturate(0.5);
+}
+
+/* ============================================
+   Charts
+   ============================================ */
+
+.chart-container {
+  min-height: 400px;
+  padding: var(--hw-space-6);
+}
+
+@media (max-width: 768px) {
+  .chart-container {
+    padding: var(--hw-space-3);
+  }
 }
 
 /* ============================================

@@ -33,6 +33,10 @@ def _return_address() -> str | None:
     next_url = request.args.get('next') or request.form.get('next')
     return next_url if next_url and _is_local_path(next_url) else None
 
+def _credential(key: str) -> str:
+    """A login field with any characters that credentials cannot contain left out."""
+    return from_req(key).encode('ascii', 'ignore').decode('ascii')
+
 def get_default_redirect():
     return flask.redirect(flask.url_for('.login', next=_return_address()))
 
@@ -42,8 +46,8 @@ def login():
     if request.method == "GET":
         return render_template('login.html', next=_return_address())
     
-    username = from_req('username')
-    password = from_req('password')
+    username = _credential('username')
+    password = _credential('password')
     try:
         user = verify_password_attempt(username, password)
     except TooManyPasswordAttempts:
@@ -270,7 +274,7 @@ def register():
     if request.method == "GET":
         return _register_page()
 
-    # Read as typed: from_req drops accented letters, which would register a different name.
+    # Read as typed: _credential drops accented letters, which would register a different name.
     username = request.form.get('username', '')
     password = request.form.get('password', '')
 

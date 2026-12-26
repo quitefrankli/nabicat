@@ -211,6 +211,7 @@ class TodoistConfig:
     goal_drag_hold_ms: int = 350
     goal_drag_move_threshold_px: int = 8
     goal_drag_hover_expand_ms: int = 650
+    velocity_average_weeks: int = 4
 
 
 @dataclass
@@ -510,7 +511,16 @@ class ConfigManager:
 
         self._initialized = True
         self.deno_version = "v2.3.3"
-        self.metrics_chart_default_months = 3
+        self.chart_default_months = 3
+        self.chart_max_count_ticks = 5
+        self.chart_range_months = {"1M": 1, "3M": 3, "1Y": 12}
+        # Honeydew-derived series colors, ordered so neighbours stay distinct when colorblind.
+        self.chart_colors = ["#5E8A4A", "#8E5BA6", "#D9643F", "#3F7FBF", "#B8860B"]
+        self.chart_grid_color = "#E7EEE3"
+        self.chart_text_color = "#5A6B5A"
+        self.metrics_sparkline_points = 30
+        self.metrics_sparkline_width = 100
+        self.metrics_sparkline_height = 30
         self.metrics_subplot_name_max_length = 50
         self.metrics_note_max_length = 500
         self.debug_mode = False

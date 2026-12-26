@@ -1,0 +1,27 @@
+{% macro goal_logs(goal, editable) %}
+{% if goal.logs %}
+<ol class="goal-logs">
+    {% for log in goal.logs|reverse %}
+    <li class="goal-log">
+        <div class="goal-log-content">
+            <time class="goal-log-date" datetime="{{ log.created_at.isoformat() }}">{{ day_label(log.created_at.date()) }}</time>
+            <div class="goal-log-text">{{ log.text|urlize(target='_blank', rel='noopener noreferrer') }}</div>
+        </div>
+        {% if editable %}
+        <button type="button"
+                class="btn btn-link goal-log-edit"
+                data-bs-toggle="modal"
+                data-bs-target="#editGoalLogModal"
+                data-goal-id="{{ goal.id }}"
+                data-log-id="{{ log.id }}"
+                data-log-text="{{ log.text }}"
+                title="Edit progress"
+                aria-label="Edit progress from {{ day_label(log.created_at.date()) }}">
+            <i class="bi bi-pencil"></i>
+        </button>
+        {% endif %}
+    </li>
+    {% endfor %}
+</ol>
+{% endif %}
+{% endmacro %}

@@ -15,7 +15,6 @@ dependencies = [
     "pandas==2.2.3",
     "plotly==6.0.1",
     "pydantic==2.11.3",
-    "scipy==1.15.2",
     "Werkzeug>=3.1.9",
     "Flask-WTF>=1.2.0",
     "gitpython>=3.2.1",

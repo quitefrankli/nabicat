@@ -10,9 +10,10 @@ from web_app.blueprint_registration import register_app_name, require_login_blue
 from web_app.users import User as User
 from web_app.metrics.app_data import Metric, DataPoint, MetricInputError
 from web_app.metrics.data_interface import DataInterface
-from web_app.metrics.visualiser import plot_metric
+from web_app.metrics.visualiser import plot_metric, sparkline
 from web_app.logging_utils import log_event
 from web_app.config import ConfigManager
+from web_app.dates import day_label
 
 
 metrics_api = Blueprint(
@@ -36,7 +37,8 @@ def get_metrics():
     # Sort by last_modified (most recent first), similar to todoist
     metrics.sort(key=lambda x: x.last_modified.timestamp(), reverse=True)
 
-    return render_template('metrics_page.html', metrics=metrics, config=ConfigManager())
+    return render_template('metrics_page.html', metrics=metrics, config=ConfigManager(),
+                           sparkline=sparkline, day_label=day_label)
 
 @metrics_api.route('/new', methods=['POST'])
 def new_metric():
@@ -122,6 +124,13 @@ def _read_data_point_fields() -> Tuple[float, str, str]:
     return value, flask.request.form.get('subplot', ''), note
 
 
+def _read_date() -> datetime:
+    try:
+        return datetime.fromisoformat(from_req('date'))
+    except ValueError:
+        raise MetricInputError("invalid_date", "Date is not valid")
+
+
 def _check_subplot(metric: Metric, subplot: str) -> None:
     if subplot and subplot not in metric.subplots:
         raise MetricInputError("unknown_subplot", "That subplot no longer exists; please try again")
@@ -139,10 +148,11 @@ def log_metric():
     metric_id = int(from_req('metric_id'))
     try:
         value, subplot, note = _read_data_point_fields()
+        date = _read_date() if flask.request.form.get('date') else datetime.now()
         with DataInterface().edit_data(cur_user()) as tld:
             metric = tld.metrics[metric_id]
             _check_subplot(metric, subplot)
-            metric.data.append(DataPoint(date=datetime.now(), value=value, subplot=subplot, note=note))
+            metric.data.append(DataPoint(date=date, value=value, subplot=subplot, note=note))
             metric.last_modified = datetime.now()
     except MetricInputError as e:
         return _reject("metric.log_rejected", e.reason, str(e), metric_id=metric_id)
@@ -156,10 +166,7 @@ def edit_data_point():
     index = int(from_req('index'))
     try:
         value, subplot, note = _read_data_point_fields()
-        try:
-            date = datetime.fromisoformat(from_req('date'))
-        except ValueError:
-            raise MetricInputError("invalid_date", "Date is not valid")
+        date = _read_date()
         with DataInterface().edit_data(cur_user()) as tld:
             metric = tld.metrics[metric_id]
             _check_subplot(metric, subplot)
@@ -196,7 +203,7 @@ def visualise_metric(metric_id: int):
     try:
         embeddable_plotly_html = plot_metric(metric)
 
-        return render_template('metric_plot.html', plot=embeddable_plotly_html)
+        return render_template('metric_plot.html', metric=metric, plot=embeddable_plotly_html)
     except Exception as e:
         log_event(
             "metrics",

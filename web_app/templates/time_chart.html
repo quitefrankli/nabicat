@@ -1,0 +1,11 @@
+{# A Plotly chart with a date x-axis and buttons that change the range it shows; see web_app/charts.py. #}
+<div data-time-chart>
+    <div class="btn-group" role="group" aria-label="Date range">
+        {% for label, months in ranges.items() %}
+        <button type="button" class="btn btn-outline-primary btn-sm{{ ' active' if months == default_months }}" data-chart-months="{{ months }}" aria-pressed="{{ 'true' if months == default_months else 'false' }}">{{ label }}</button>
+        {% endfor %}
+        <button type="button" class="btn btn-outline-primary btn-sm" data-chart-months="" aria-pressed="false">All</button>
+    </div>
+    {{ plot|safe }}
+</div>
+<script src="{{ url_for('static', filename='time-chart.js') }}"></script>

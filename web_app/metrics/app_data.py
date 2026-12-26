@@ -18,6 +18,10 @@ class DataPoint(BaseModel):
     subplot: str = Field("", validation_alias=AliasChoices("subplot", "plot"))
     note: str = ""
 
+    @property
+    def display_value(self) -> str:
+        return f"{self.value:.10g}"
+
 class Metric(BaseModel):
     id: int
     name: str
@@ -39,6 +43,16 @@ class Metric(BaseModel):
     @property
     def has_main_points(self) -> bool:
         return any(not point.subplot for point in self.data)
+
+    def series(self) -> Dict[str, List[DataPoint]]:
+        """Data points oldest first for each line that has any; the main line's key is empty."""
+        ordered = sorted(self.data, key=lambda point: point.date)
+        lines = {name: [point for point in ordered if point.subplot == name] for name in ["", *self.subplots]}
+        return {name: points for name, points in lines.items() if points}
+
+    @property
+    def latest_date(self) -> Optional[datetime]:
+        return max((point.date for point in self.data), default=None)
 
     def indexed_points_newest_first(self) -> List[Tuple[int, DataPoint]]:
         """Data points paired with their index in `data`, most recent first."""
