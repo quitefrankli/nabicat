@@ -282,7 +282,10 @@ def new_post():
 def view_project(project: str):
     data_interface = DataInterface()
     posts_by_project = data_interface.get_posts_by_project(flask_login.current_user)
-    if any(p.name == project for p in posts_by_project):
+    topic = next((p for p in posts_by_project if p.name == project), None)
+    if topic:
+        if len(topic.posts) == 1:
+            return redirect(url_for('.view_post', project=project, post=topic.posts[0].slug))
         return render_scrapbook(topic=project, posts_by_project=posts_by_project)
     # Old links to a post named after its topic.
     if (

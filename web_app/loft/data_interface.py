@@ -243,6 +243,8 @@ class DataInterface(GalleryVideoProcessor, BaseDataInterface):
             posts.sort(key=lambda p: (p.date, p.slug), reverse=True)
             if posts:
                 projects.append(Project(name=project_dir.name, posts=posts))
+        # Posts are newest first; topics whose newest posts share a date stay alphabetical.
+        projects.sort(key=lambda project: project.posts[0].date, reverse=True)
         return projects
 
     def get_home_collage(self, count: int) -> list[ScrapbookPiece]:

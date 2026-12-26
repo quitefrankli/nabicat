@@ -63,6 +63,7 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
     _gallery("cats", "Zoomies", [_image("zoom.webp")], date="2026-02-01T00:00:00")
     _gallery("cats", "Draft", [_image("draft.webp")], visibility=PostVisibility.UNLISTED)
     _gallery("secrets", "Hidden", [_image("hidden.webp")], visibility=PostVisibility.RESTRICTED)
+    _gallery("secrets", "Buried", [], visibility=PostVisibility.RESTRICTED)
 
     visitor_page = client.get("/").get_data(as_text=True)
     assert 'data-gallery-src="/loft/cats/nap/thumbs/nap.webp.webp"' in visitor_page
@@ -82,7 +83,7 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
     admin_page = client.get("/").get_data(as_text=True)
     assert "draft.webp" not in admin_page and "hidden.webp" not in admin_page
     assert _contents_entry("cats", 3) in admin_page
-    assert _contents_entry("secrets", 1) in admin_page
+    assert _contents_entry("secrets", 2) in admin_page
     assert 'href="/loft/new"' in admin_page
     assert invitation not in admin_page
     # Admins get the launcher and their account page, but no individual app.
@@ -93,3 +94,35 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
     topic_page = client.get("/loft/secrets/").get_data(as_text=True)
     assert 'href="/loft/secrets/" aria-current="page"' in topic_page
     assert client.get("/loft/").headers["Location"] == "/"
+
+
+def test_contents_lists_topics_by_newest_visible_post(client, projects_dir, auth_loader):
+    _gallery("ants", "Old", [], date="2026-01-01T00:00:00")
+    _gallery("bees", "Older", [], date="2025-01-01T00:00:00")
+    _gallery("bees", "Newest", [], date="2026-03-01T00:00:00")
+    _gallery("cats", "Middle", [], date="2026-02-01T00:00:00")
+    _gallery("ants", "Hidden", [], visibility=PostVisibility.RESTRICTED, date="2026-04-01T00:00:00")
+
+    def topics():
+        links = _link_targets(client.get("/").get_data(as_text=True))
+        return [href for href in links if re.fullmatch(r"/loft/(ants|bees|cats)/", href)]
+
+    assert topics() == ["/loft/bees/", "/loft/cats/", "/loft/ants/"]
+
+    admin = auth_loader(User(username="admin", password="pw", folder="admin", is_admin=True))
+    with client.session_transaction() as session:
+        session["_user_id"] = admin.get_id()
+    assert topics() == ["/loft/ants/", "/loft/bees/", "/loft/cats/"]
+
+
+def test_topic_with_one_visible_post_opens_that_post(client, projects_dir, auth_loader):
+    post = _gallery("cats", "Nap", [])
+    _gallery("cats", "Hidden", [], visibility=PostVisibility.RESTRICTED)
+
+    response = client.get("/loft/cats/")
+    assert (response.status_code, response.location) == (302, f"/loft/cats/{post}/")
+
+    admin = auth_loader(User(username="admin", password="pw", folder="admin", is_admin=True))
+    with client.session_transaction() as session:
+        session["_user_id"] = admin.get_id()
+    assert client.get("/loft/cats/").status_code == 200

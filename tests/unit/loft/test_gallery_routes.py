@@ -382,6 +382,7 @@ class TestRawPostRoutes:
         with Image.open(projects_dir / "demos" / "lights" / "thumbs" / "cover.png.webp") as thumb:
             assert thumb.format == "WEBP"
             assert thumb.size == (640, 320)
+        _make_post(projects_dir, "demos", "other")
         topic_page = client.get("/loft/demos/").get_data(as_text=True)
         assert 'data-gallery-src="/loft/demos/lights/thumbs/cover.png.webp"' in topic_page
 
@@ -502,6 +503,7 @@ class TestLoftBrowsing:
         di.add_gallery_media(alice, proj, older, [_png_file_storage("nap.png")])
         _, newer = di.create_gallery_post(alice, "Cats", "Zoomies", "")
         _make_post(projects_dir, "experiments", "raw-demo", date="2020-01-01")
+        _make_post(projects_dir, "experiments", "raw-sketch", date="2020-01-02")
         with di.edit_meta() as store:
             store.projects[proj].posts[older].date = "2026-01-01T00:00:00"
             store.projects[proj].posts[newer].date = "2026-02-01T00:00:00"
