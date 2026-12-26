@@ -18,6 +18,12 @@
 
 * A debug server may run on the production host using a separate port, normally 8472 (the default). Check for an existing server first. Use the development checkout and environment, debug data under `~/.nabicat_debug/...`, and a separate `REDIS_URL`; `--debug` does not isolate Redis automatically.
 
+* Testing the live site (nabicat.site) while signed in:
+    - Use the regular, non-admin test account whose login is in the git-ignored `.env` (`NABICAT_LIVE_TEST_USER`, `NABICAT_LIVE_TEST_PASSWORD`).
+    - If it is missing or no longer works, or a test needs another user, it is fine to register a new account and save its login in `.env`.
+    - This repository is public: never write a password anywhere else.
+    - Keep checks small and delete the data they create.
+
 * Production resource safety: a separate debug/test web app is permitted as described above. Keep its resource use modest, reuse existing diagnostics, and keep tests and investigative commands narrowly scoped. Avoid full test suites, large generated media/transcodes, load tests, or other resource-intensive work unless explicitly requested.
 
 * Logging and auditability:

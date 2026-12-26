@@ -7,11 +7,15 @@ Keeps sensitive user data encrypted at rest under a key that exists only in memo
 ## Requirements
 
 ### Requirement: Data stores are classified as encrypted or unencrypted
-Every data store SHALL be classified as encrypted or unencrypted. Todoist goals, Metrics data, Tubio metadata (track titles, source URLs, YouTube video IDs, playlists and playback trims), File Store metadata (file and folder names, paths, sizes, upload dates and types), File Store file contents of at most 16 MiB and all File Store thumbnails SHALL be encrypted. All other stored data, including Tubio audio files and thumbnails and File Store file contents larger than 16 MiB, SHALL be unencrypted.
+Every data store SHALL be classified as encrypted or unencrypted. Todoist goals and their images, Metrics data, Tubio metadata (track titles, source URLs, YouTube video IDs, playlists and playback trims), File Store metadata (file and folder names, paths, sizes, upload dates and types), File Store file contents of at most 16 MiB and all File Store thumbnails SHALL be encrypted. All other stored data, including Tubio audio files and thumbnails and File Store file contents larger than 16 MiB, SHALL be unencrypted.
 
 #### Scenario: Encrypted store on disk
 - **WHEN** a user saves a Todoist goal, a Metrics entry or a Tubio playlist, or uploads a file to File Store
 - **THEN** the file holding its metadata contains no plaintext of the saved data or the file's name
+
+#### Scenario: Goal image on disk
+- **WHEN** a user attaches an image to a Todoist goal or progress entry
+- **THEN** the stored file does not contain the image in plaintext
 
 #### Scenario: Small File Store file on disk
 - **WHEN** a user uploads a file of at most 16 MiB to File Store, and its thumbnail is generated
@@ -36,9 +40,17 @@ Encrypted data SHALL be written to disk or to Redis only in encrypted form, incl
 - **WHEN** a user uploads a file of at most 16 MiB to File Store, through the web or the file sync API
 - **THEN** no file written while the upload is processed contains its plaintext contents
 
+#### Scenario: Todoist request in transit
+- **WHEN** a user submits a goal or progress entry, with or without images, of any size up to the request limit
+- **THEN** neither the web server nor the application writes the request body to disk in plaintext
+
+#### Scenario: Response in transit
+- **WHEN** a Todoist or Metrics page, a Todoist image, or a File Store file of at most 16 MiB is sent to a slow client
+- **THEN** the web server does not write the response to disk in plaintext
+
 #### Scenario: Backup
 - **WHEN** a backup is taken
-- **THEN** the backup's Todoist, Metrics, Tubio and File Store metadata files, its File Store files of at most 16 MiB and its File Store thumbnails are encrypted, they restore in place, and the backup also contains the passphrase-wrapped keyring
+- **THEN** the backup's Todoist, Metrics, Tubio and File Store metadata files, its Todoist images, its File Store files of at most 16 MiB and its File Store thumbnails are encrypted, they restore in place, and the backup also contains the passphrase-wrapped keyring
 
 #### Scenario: Tubio download in progress
 - **WHEN** a user downloads a YouTube track and its progress is tracked
@@ -58,6 +70,10 @@ Reading a file in an encrypted store SHALL fail if its contents were modified, o
 #### Scenario: File swapped between users
 - **WHEN** one user's encrypted Metrics file is copied over another user's
 - **THEN** loading it fails with an integrity error and nothing is shown or written
+
+#### Scenario: Goal image swapped
+- **WHEN** one encrypted Todoist image file is copied over another, of the same user or of another user
+- **THEN** requesting it fails with an integrity error and no image is served
 
 ### Requirement: Encrypted File Store files are served unchanged
 Downloads, previews, folder zips, thumbnails and the file sync API's pull SHALL return the same bytes for an encrypted File Store file as for an unencrypted one. A preview SHALL honour byte-range requests either way. An encrypted file or thumbnail that fails its integrity check SHALL NOT be served, and the failure SHALL be logged.

@@ -40,8 +40,8 @@ Encrypted data SHALL be written to disk or to Redis only in encrypted form, incl
 - **WHEN** a user submits a goal or progress entry, with or without images, of any size up to the request limit
 - **THEN** neither the web server nor the application writes the request body to disk in plaintext
 
-#### Scenario: Todoist response in transit
-- **WHEN** a Todoist page or image is sent to a slow client
+#### Scenario: Response in transit
+- **WHEN** a Todoist or Metrics page, a Todoist image, or a File Store file of at most 16 MiB is sent to a slow client
 - **THEN** the web server does not write the response to disk in plaintext
 
 #### Scenario: Backup
