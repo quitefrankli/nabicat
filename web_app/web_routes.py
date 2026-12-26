@@ -102,6 +102,14 @@ def before_request():
         route=request.url_rule.rule if request.url_rule else None,
     )
 
+    # CSRF protection reads the body next, and a streamed one occupies a server
+    # thread for as long as it takes to arrive, so turn visitors away first.
+    if (
+        request.endpoint == config.file_store.streamed_upload_endpoint
+        and not flask_login.current_user.is_authenticated
+    ):
+        return current_app.login_manager.unauthorized()
+
 
 def after_request(response: Response) -> Response:
     config = ConfigManager()

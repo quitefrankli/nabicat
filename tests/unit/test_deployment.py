@@ -34,16 +34,21 @@ def test_nginx_gives_files_their_own_rate_limit_budget():
     assert "limit_req zone=ratelimit burst=20 nodelay;" in pages
 
 
-def test_nginx_never_spools_todoist_plaintext_to_disk():
-    nginx_config = Path("nabicat.conf").read_text()
-    images = nginx_config.split("location ~ ^/todoist/images/ {", 1)[1].split("}", 1)[0]
-    pages = nginx_config.split("location ~ ^/todoist(?:/(?!static/)|$) {", 1)[1].split("}", 1)[0]
+def test_nginx_never_spools_encrypted_apps_plaintext_to_disk():
+    locations = {
+        block.split(" {", 1)[0]: block.split("}", 1)[0]
+        for block in Path("nabicat.conf").read_text().split("\tlocation ")[1:]
+    }
+    files = locations[next(name for name in locations if name.startswith("~* ^/(?:todoist|file_store)/"))]
+    pages = locations["~ ^/(?:todoist|metrics|file_store|actions|api)(?:/(?!static/)|$)"]
+    uploads = locations["~ ^/(?:file_store/upload|api/push)$"]
 
     # The whole body fits the buffer, whose size must match the limit.
-    assert "\tclient_max_body_size 11m;" in nginx_config
+    assert "\tclient_max_body_size 11m;" in Path("nabicat.conf").read_text()
     assert "client_body_buffer_size 11m;" in pages and "client_max_body_size" not in pages
-    assert all("proxy_max_temp_file_size 0;" in location for location in (images, pages))
-    assert "limit_req zone=assets burst=60 nodelay;" in images
+    assert all("proxy_max_temp_file_size 0;" in location for location in (files, pages))
+    assert "proxy_request_buffering off;" in uploads and "proxy_http_version 1.1;" in uploads
+    assert "limit_req zone=assets burst=60 nodelay;" in files
     assert "limit_req zone=ratelimit burst=20 nodelay;" in pages
 
 

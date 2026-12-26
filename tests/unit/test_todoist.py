@@ -5,7 +5,6 @@ from unittest.mock import Mock, patch
 from datetime import date, datetime, timedelta
 from io import BytesIO
 
-from flask import request
 from PIL import Image
 
 from web_app.config import ConfigManager
@@ -455,16 +454,3 @@ def test_images_are_backed_up_sealed_and_deleted_with_the_account(client, stored
 
     di.delete_user_data(test_user)
     assert not path.exists()
-
-
-def test_uploads_stay_in_memory_except_on_bulk_upload_routes(app, monkeypatch):
-    from web_app import app as app_module
-
-    data = {'images': (BytesIO(b'x' * 1024 * 1024), 'image.png')}
-    with app.test_request_context('/todoist/goal/log', method='POST', data=data):
-        assert isinstance(request.files['images'].stream, BytesIO)
-
-    monkeypatch.setattr(app_module, '_request_body_limit', lambda _: 100 * 1024 * 1024)
-    data = {'images': (BytesIO(b'x' * 1024 * 1024), 'image.png')}
-    with app.test_request_context('/file_store/upload', method='POST', data=data):
-        assert not isinstance(request.files['images'].stream, BytesIO)

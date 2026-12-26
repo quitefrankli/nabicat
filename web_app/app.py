@@ -1,4 +1,3 @@
-import io
 import subprocess
 import time
 from pathlib import Path
@@ -8,6 +7,7 @@ from flask import Flask, Request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from web_app.config import ConfigManager
+from web_app.encryption.spool import EncryptedSpool
 from web_app.extensions import bootstrap, csrf
 
 
@@ -46,12 +46,8 @@ class NabicatRequest(Request):
         self._max_content_length = value
 
     def _get_file_stream(self, total_content_length, content_type, filename=None, content_length=None):
-        # Werkzeug spools larger files to disk in plaintext. Bodies under the
-        # default cap are small enough to keep in memory, so encrypted stores
-        # never see their uploads reach disk unencrypted.
-        if _request_body_limit(self) == ConfigManager().request_max_bytes:
-            return io.BytesIO()
-        return super()._get_file_stream(total_content_length, content_type, filename, content_length)
+        # Werkzeug would spool larger files to disk in plaintext.
+        return EncryptedSpool()
 
 
 def _request_body_limit(request: Request) -> int:

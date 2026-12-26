@@ -18,7 +18,6 @@ See proposal.md for motivation and the specs for required behaviour. What shapes
 
 **Non-Goals:**
 - A generic attachment system shared between subapps.
-- Fixing File Store's temporary files (see Risks).
 
 ## Decisions
 
@@ -57,10 +56,10 @@ The request size stays at the shared `request_max_bytes`. The page receives the 
 `GET /todoist/images/<id>.webp` accepts only UUIDs and reads from the current user's folder, so another user's ID is simply not found. It sends `private, no-store`; `nosniff` is already set site-wide. A locked server gives 503 through the existing handler.
 
 ### Keep bodies in memory
-- **Flask:** `NabicatRequest._get_file_stream` returns a `BytesIO` for any request whose cap is `request_max_bytes`. Routes with raised caps (File Store, Loft, Tubio) keep spooling. Memory is bounded at 10 MiB per worker.
+- **Flask:** `NabicatRequest._get_file_stream` returns an `EncryptedSpool` for every upload: small files stay in memory, and larger ones spill to a temp file encrypted with a random key held only in memory.
 - **nginx:** a location for `/todoist/` pages and posts, and one for `/todoist/images/`. Both set `proxy_max_temp_file_size 0`. The first also sets `client_body_buffer_size` equal to `client_max_body_size`, and the second uses the `assets` rate-limit zone. `/todoist/static/` keeps its current handling.
 
-*Alternative:* `proxy_request_buffering off` also avoids the file, but lets a slow upload occupy one of the four workers throughout.
+*Alternative:* `proxy_request_buffering off` also avoids the file, but lets a slow upload occupy a server thread throughout. File Store's uploads use it, as they are too large to buffer.
 
 ### Report rejections without losing the form
 An image rejection returns 4xx with a JSON message. The current submit handler swaps the page only on success, so the text and previews survive. `refreshPageContent` gains the ability to surface a JSON error message in place of its generic one. A body over the request cap is refused in the browser first; if it still reaches the server, the 413 shows the limit.
@@ -79,11 +78,10 @@ The existing goal and log events gain `images_added` and `images_removed` counts
 
 - [A crash between writing a file and saving the goal leaves an unreferenced sealed file] → It is encrypted and readable only by its owner. Extending `remove-orphans` to per-user stores is left until this proves to matter.
 - [`no-store` means images are fetched again after a page swap] → Only images in expanded goals load, and each is small. This is the cost of not leaving them in the browser's disk cache.
-- [With response temp files off, a slow client holds a worker for longer] → Applies only to Todoist, whose responses are small.
+- [With response temp files off, a slow client holds a server thread for longer] → Todoist, Metrics and API responses are small. A slow File Store download can hold one of the 32 threads throughout, but only for signed-in users.
 - [In-memory upload buffers in nginx, up to 11 MiB per request] → The buffer is sized to the request, and the existing rate limit applies.
 - [Operating-system swap can still hold plaintext memory] → Already true of all decrypted data; unchanged here.
 - [The ChatGPT action shows an image-only entry with empty text] → Accepted, as the action is expected to be retired.
-- [File Store keeps its temporary-file gap] → Separate change.
 
 ## Migration Plan
 

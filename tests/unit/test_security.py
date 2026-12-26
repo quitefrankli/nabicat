@@ -187,8 +187,12 @@ class TestResponseHardening:
         assert response.status_code == 302
 
 
-    @pytest.mark.parametrize('url', ['/loft/new', '/loft/cats/tabby/edit', '/tubio/upload', '/file_store/upload'])
-    def test_anonymous_upload_is_refused_before_the_body_is_read(self, app, url):
+    @pytest.mark.parametrize('url, status', [
+        ('/loft/new', 413), ('/loft/cats/tabby/edit', 413), ('/tubio/upload', 413),
+        # Streamed by nginx, so visitors are sent to log in whatever the size.
+        ('/file_store/upload', 302),
+    ])
+    def test_anonymous_upload_is_refused_before_the_body_is_read(self, app, url, status):
         """CSRF protection parses the form before the login check runs."""
         from web_app.config import ConfigManager
 
@@ -197,7 +201,7 @@ class TestResponseHardening:
         response = app.test_client().post(url, input_stream=stream, headers={
             'Content-Type': 'multipart/form-data; boundary=x',
         })
-        assert response.status_code == 413
+        assert response.status_code == status
         assert stream.tell() == 0
 
 

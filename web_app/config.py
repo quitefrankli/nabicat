@@ -192,6 +192,8 @@ class EncryptionConfig:
     # Unlock runs Argon2id in the key-holder, so allow well over its cost.
     client_timeout_s: float = 30.0
     max_frame_bytes: int = 64 * 1024 * 1024
+    # Request uploads up to this size stay in memory; larger ones spill to an encrypted temp file.
+    spool_memory_max_bytes: int = 500 * 1024
     unlock_rate_limit: str = "5 per minute"
 
     @property
@@ -417,6 +419,8 @@ class FileStoreConfig:
     # Files up to this size are encrypted at rest as one sealed unit; it must
     # fit a key-holder frame (EncryptionConfig.max_frame_bytes) after base64.
     encrypted_file_max_bytes: int = 16 * 1024 * 1024
+    # nginx streams this endpoint's body instead of storing it first.
+    streamed_upload_endpoint: str = "file_store.upload_file"
     text_preview_max_bytes: int = 512 * 1024
     preview_extensions: dict[str, tuple[str, ...]] = field(default_factory=lambda: {
         'pdf': ('.pdf',),
