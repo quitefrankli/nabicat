@@ -43,8 +43,8 @@ The site root SHALL show Loft's front page: the home collage with its contents c
 - **WHEN** an anonymous visitor opens `/`
 - **THEN** they see the home collage and contents card, and the page links to no app
 
-#### Scenario: Logged-in user opens the site
-- **WHEN** a logged-in user opens `/`
+#### Scenario: Logged-in admin opens the site
+- **WHEN** a logged-in admin opens `/`
 - **THEN** only the navbar's menu links to apps
 
 ### Requirement: App launcher

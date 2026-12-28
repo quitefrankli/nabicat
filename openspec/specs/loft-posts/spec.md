@@ -86,7 +86,7 @@ Loft's front page SHALL be served at `/` as the home collage with a contents car
 - **THEN** they are redirected to `/`
 
 ### Requirement: Contents card
-Every Loft page (the front page, topic pages, post pages and the new-post and edit pages) SHALL show a contents card listing "everything", which leads to `/`, and each topic that has at least one post listed for the viewer, ordered by the date of its most recent such post, newest first, with the number of such posts. The page being shown SHALL be marked; on a post or edit page, the post's topic SHALL be marked.
+Every Loft page (the front page, topic pages, post pages and the new-post and edit pages) SHALL show a contents card listing each topic that has at least one post listed for the viewer, ordered by the date of its most recent such post, newest first, with the number of such posts. The page being shown SHALL be marked; on a post or edit page, the post's topic SHALL be marked. Except on the front page, the card's heading SHALL lead to `/`.
 
 #### Scenario: Topic with only restricted posts
 - **WHEN** an anonymous visitor opens `/` and a topic holds only restricted posts
@@ -102,11 +102,15 @@ Every Loft page (the front page, topic pages, post pages and the new-post and ed
 
 #### Scenario: Newest topic first
 - **WHEN** a post is added to a topic that was last on the contents card
-- **THEN** that topic is listed first, directly after "everything"
+- **THEN** that topic is listed first
 
 #### Scenario: Hidden post does not move its topic
 - **WHEN** the most recent post of a topic is restricted
 - **THEN** visitors see the topic placed by its most recent public post
+
+#### Scenario: Back to the front page
+- **WHEN** a visitor on a topic or post page follows the contents card's heading
+- **THEN** the front page opens
 
 ### Requirement: Posting from the contents card
 The contents card SHALL offer creating a post. Logged-in users SHALL go straight to the new-post page; anonymous visitors SHALL be led to the create-account page first, from where they can also sign in.
@@ -165,7 +169,7 @@ Activating a collage picture or a topic-page piece, by click, tap or keyboard, S
 - **THEN** the post that picture belongs to opens
 
 ### Requirement: Scrapbook on phones
-At narrow viewport widths the front page and topic pages SHALL use a layout made for phones. The collage SHALL show no more than the configured phone picture count, and the contents card SHALL stay folded, naming the page shown, until opened. Nothing SHALL make the page scroll sideways.
+At narrow viewport widths the front page and topic pages SHALL use a layout made for phones. The collage SHALL show no more than the configured phone picture count, and the contents card SHALL stay folded until opened, naming the topic shown or marked, if any. Nothing SHALL make the page scroll sideways.
 
 #### Scenario: Phone-width viewport
 - **WHEN** `/` is shown at 375px wide
