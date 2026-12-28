@@ -50,27 +50,23 @@
             </div>
             <form action="{{ url_for('.new_metric') }}" method="post" data-async-mutation>
                 <div class="modal-body metric-modal-body">
-                    <div class="form-floating mb-3">
-                        <input type="text" class="form-control" name="name" id="name" placeholder="Enter metric name" required>
-                        <label for="name">
+                    <div class="mb-3">
+                        <label for="name" class="form-label">
                             <i class="bi bi-graph-up me-2"></i>Metric Name
                         </label>
+                        <input type="text" class="form-control" name="name" id="name" placeholder="Enter metric name" required>
                     </div>
-                    <div class="form-floating mb-3">
-                        <input type="text" class="form-control" name="units" id="units" placeholder="e.g., kg, hours, points">
-                        <label for="units">
+                    <div class="mb-3">
+                        <label for="units" class="form-label">
                             <i class="bi bi-rulers me-2"></i>Units
                         </label>
+                        <input type="text" class="form-control" name="units" id="units" placeholder="e.g., kg, hours, points">
                     </div>
-                    <div class="form-floating mb-3">
-                        <textarea
-                            class="form-control metric-textarea"
-                            name="description"
-                            id="description"
-                            placeholder="Enter metric description"></textarea>
-                        <label for="description">
+                    <div class="mb-3">
+                        <label for="description" class="form-label">
                             <i class="bi bi-text-paragraph me-2"></i>Description
                         </label>
+                        <textarea class="form-control textarea-md" name="description" id="description" placeholder="Enter metric description" rows="6"></textarea>
                     </div>
                 </div>
                 <div class="modal-footer modal-footer-soft">
@@ -99,26 +95,23 @@
                 </div>
                 <form action="{{ url_for('.edit_metric', metric_id=metric.id) }}" method="post" data-async-mutation>
                     <div class="modal-body metric-modal-body">
-                        <div class="form-floating mb-3">
-                            <input type="text" class="form-control" name="name" id="editName{{ metric.id }}" value="{{ metric.name }}" required>
-                            <label for="editName{{ metric.id }}">
+                        <div class="mb-3">
+                            <label for="editName{{ metric.id }}" class="form-label">
                                 <i class="bi bi-graph-up me-2"></i>Metric Name
                             </label>
+                            <input type="text" class="form-control" name="name" id="editName{{ metric.id }}" value="{{ metric.name }}" required>
                         </div>
-                        <div class="form-floating mb-3">
-                            <input type="text" class="form-control" name="units" id="editUnits{{ metric.id }}" value="{{ metric.unit }}">
-                            <label for="editUnits{{ metric.id }}">
+                        <div class="mb-3">
+                            <label for="editUnits{{ metric.id }}" class="form-label">
                                 <i class="bi bi-rulers me-2"></i>Units
                             </label>
+                            <input type="text" class="form-control" name="units" id="editUnits{{ metric.id }}" value="{{ metric.unit }}">
                         </div>
-                        <div class="form-floating mb-3">
-                            <textarea
-                                class="form-control metric-textarea"
-                                name="description"
-                                id="editDescription{{ metric.id }}">{{ metric.description }}</textarea>
-                            <label for="editDescription{{ metric.id }}">
+                        <div class="mb-3">
+                            <label for="editDescription{{ metric.id }}" class="form-label">
                                 <i class="bi bi-text-paragraph me-2"></i>Description
                             </label>
+                            <textarea class="form-control textarea-md" name="description" id="editDescription{{ metric.id }}" rows="6">{{ metric.description }}</textarea>
                         </div>
                         <div data-subplot-editor>
                             <label class="form-label">

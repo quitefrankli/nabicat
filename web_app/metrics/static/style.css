@@ -15,10 +15,6 @@
   border-radius: var(--hw-radius-lg) var(--hw-radius-lg) 0 0;
 }
 
-.metric-textarea {
-  min-height: 120px;
-}
-
 .metric-shell-card,
 .metric-plot-card {
   overflow: hidden;

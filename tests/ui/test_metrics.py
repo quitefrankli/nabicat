@@ -17,3 +17,25 @@ def test_new_metric_button_opens_dialog(metrics_page):
     """Test that the in-page New Metric action opens its dialog."""
     metrics_page.locator("button[data-bs-target='#newMetricModal']").first.click()
     expect(metrics_page.locator("#newMetricModal")).to_be_visible()
+
+
+def test_long_descriptions_are_fully_visible_when_creating_and_editing(metrics_page):
+    text = "\n".join(f"Line {number}" for number in range(15))
+    shows_all_text = "field => field.scrollHeight <= field.clientHeight"
+
+    metrics_page.locator("button[data-bs-target='#newMetricModal']").first.click()
+    modal = metrics_page.locator("#newMetricModal")
+    expect(modal).to_have_css("opacity", "1")
+    modal.get_by_label("Metric Name").fill("Weight")
+    description = modal.get_by_label("Description")
+    assert description.bounding_box()["height"] >= 150
+    description.fill(text)
+    assert description.evaluate(shows_all_text)
+    with metrics_page.expect_response(lambda r: r.request.method == "POST"):
+        modal.locator("button[type='submit']").click()
+
+    metrics_page.locator(".metric-accordion-button").first.click()
+    metrics_page.locator("[data-bs-target^='#modifyMetricModal']").first.click()
+    description = metrics_page.locator(".modal.show").get_by_label("Description")
+    expect(description).to_have_value(text)
+    assert description.evaluate(shows_all_text)
