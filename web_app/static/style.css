@@ -402,6 +402,7 @@ h6 {
   padding: 0.75rem 1rem;
   color: var(--hw-text-primary);
   transition: var(--hw-transition-fast);
+  transition-property: background-color, border-color, box-shadow; /* animating size makes resizing lag */
 }
 
 .form-control:focus,
@@ -502,13 +503,10 @@ h6 {
   border-radius: 0 0 var(--hw-radius-lg) var(--hw-radius-lg);
 }
 
-.textarea-md {
-  min-height: 150px;
-  resize: vertical;
-}
-
-.textarea-sm {
-  min-height: 120px;
+/* The element selector is needed to override Bootstrap's textarea.form-control. */
+textarea.textarea-md {
+  min-height: 180px;
+  field-sizing: content; /* grows with the text where supported; `rows` sizes it elsewhere */
   resize: vertical;
 }
 

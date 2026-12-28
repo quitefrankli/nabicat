@@ -18,21 +18,17 @@
             </div>
             <form action="{{ url_for('.goals.new_goal') }}" method="post" data-async-mutation>
                 <div class="modal-body p-4">
-                    <div class="form-floating mb-3">
-                        <input type="text" class="form-control" name="name" id="name" placeholder="Enter goal name" required>
-                        <label for="name">
-                            <i class="bi bi-bullseye me-2 text-sage"></i>Goal Name
+                    <div class="mb-3">
+                        <label for="name" class="form-label fw-semibold goal-modal-label">
+                            <i class="bi bi-bullseye me-1"></i>Goal Name
                         </label>
+                        <input type="text" class="form-control form-control-lg" name="name" id="name" placeholder="Enter goal name" required>
                     </div>
-                    <div class="form-floating mb-3">
-                        <textarea 
-                            class="form-control textarea-sm"
-                            name="description" 
-                            id="description" 
-                            placeholder="Enter goal description"></textarea>
-                        <label for="description">
-                            <i class="bi bi-text-paragraph me-2 text-sage"></i>Description
+                    <div class="mb-3">
+                        <label for="description" class="form-label fw-semibold goal-modal-label">
+                            <i class="bi bi-text-paragraph me-1"></i>Description
                         </label>
+                        <textarea class="form-control textarea-md" name="description" id="description" rows="6" placeholder="Describe your goal in detail..."></textarea>
                     </div>
                     {{ image_field() }}
                 </div>
@@ -63,7 +59,7 @@
                 <input type="hidden" name="goal_id">
                 <input type="hidden" name="log_id">
                 <div class="modal-body p-4">
-                    <textarea class="form-control textarea-sm" name="log" rows="5" aria-label="Progress" data-text-or-image required></textarea>
+                    <textarea class="form-control textarea-md" name="log" rows="6" aria-label="Progress" data-text-or-image required></textarea>
                     {{ image_field() }}
                 </div>
                 <div class="modal-footer modal-footer-soft">

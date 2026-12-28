@@ -397,17 +397,6 @@
   overflow: hidden;
 }
 
-/* Form floating labels with icons */
-.form-floating > label {
-  padding-left: 1rem;
-  color: var(--hw-text-secondary, #5A6B5A);
-}
-
-.form-floating > .form-control:focus ~ label,
-.form-floating > .form-control:not(:placeholder-shown) ~ label {
-  color: var(--hw-sage, #87A878);
-}
-
 /* Button group enhancements */
 .btn-group .btn {
   transition: all 0.2s ease;

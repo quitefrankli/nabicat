@@ -81,6 +81,31 @@ def test_ticking_a_goal_does_not_expand_it(todoist_page):
     expect(goal.locator(".goal-accordion-button")).to_have_attribute("aria-expanded", "false")
 
 
+def test_new_goal_description_grows_and_resizes_without_lag(todoist_page):
+    todoist_page.set_viewport_size({"width": 1280, "height": 1000})
+    todoist_page.click("button:has-text('New Goal')")
+    expect(todoist_page.locator("#newGoalModal")).to_have_css("opacity", "1")
+    description = todoist_page.locator("#newGoalModal textarea[name='description']")
+    empty_height = description.bounding_box()["height"]
+    assert empty_height >= 150
+
+    description.fill("\n".join(f"Step {number}" for number in range(15)))
+    assert description.evaluate("field => field.scrollHeight <= field.clientHeight")
+
+    box = description.bounding_box()
+    assert box["height"] > empty_height
+    x, y = box["x"] + box["width"] - 6, box["y"] + box["height"] - 6
+    todoist_page.mouse.move(x, y)
+    todoist_page.mouse.down()
+    todoist_page.mouse.move(x, y + 10)  # CSS never animates this first change, from an automatic height
+    todoist_page.mouse.move(x, y + 80)
+    # Measured in the next frame, so an animated height would fall short.
+    height = description.evaluate(
+        "field => new Promise(done => requestAnimationFrame(() => done(field.getBoundingClientRect().height)))")
+    todoist_page.mouse.up()
+    assert height == pytest.approx(box["height"] + 80, abs=3)
+
+
 def test_progress_is_added_edited_and_deleted_in_place(todoist_page):
     todoist_page.click("button:has-text('New Goal')")
     todoist_page.fill("#newGoalModal input[name='name']", "Track me")
