@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NabiCat client map</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js" integrity="sha384-tXYNKOHx4T02jMP7YYCtBxPIv1B5gaA5mcVPBzqMp6d7VzWzxJgI2aWF/nJLrQdS" crossorigin="anonymous"></script>
+  <style>{{ css|safe }}</style>
+</head>
+<body>
+  <header class="map-header">
+    <h1>Client IP map</h1>
+    <span class="map-stat">Unique <strong>{{ '{:,}'.format(unique_ips) }}</strong></span>
+    <span class="map-stat">Located <strong>{{ '{:,}'.format(data.points|length) }}</strong></span>
+    <span class="map-stat">Requests <strong>{{ '{:,}'.format(request_count) }}</strong></span>
+    {% if path_filter %}<span class="map-stat">Path <strong>{{ path_filter }}</strong></span>{% endif %}
+    {% if excluded_ips %}<span class="map-stat">Excluding <strong>{{ excluded_ips|join(', ') }}</strong></span>{% endif %}
+    <span class="map-generated">Generated {{ generated_at.strftime('%Y-%m-%d %H:%M %Z') }}</span>
+  </header>
+  <main class="map-layout">
+    <div class="client-map" id="client-map"></div>
+    <div class="map-list" id="map-list"></div>
+  </main>
+  <section class="map-chart-panel">
+    <div class="map-chart-header">
+      <span>Hits over time</span>
+      <span id="map-chart-range"></span>
+    </div>
+    <div class="map-chart-wrap">
+      <canvas id="map-hit-chart" class="map-hit-chart"></canvas>
+      <div id="map-chart-tooltip" class="map-chart-tooltip"></div>
+    </div>
+  </section>
+  <script type="application/json" id="map-data">{{ data|tojson }}</script>
+  <script>{{ js|safe }}</script>
+</body>
+</html>

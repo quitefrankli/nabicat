@@ -522,8 +522,8 @@ def test_production_logging_identifies_worker_and_thread():
     handler.assert_called_once_with(
         str(config.log_file_path.resolve()),
         chmod=config.app_data_file_mode,
-        maxBytes=config.dev.log_rotation_max_bytes,
-        backupCount=config.dev.log_rotation_backup_count,
+        maxBytes=config.log.rotation_max_bytes,
+        backupCount=config.log.rotation_backup_count,
     )
     log_format = basic_config.call_args.kwargs["format"]
     assert "worker=%(process)d" in log_format

@@ -16,3 +16,4 @@ cookies.txt
 .env
 .venv/
 nabicat.egg-info/
+client_map.html

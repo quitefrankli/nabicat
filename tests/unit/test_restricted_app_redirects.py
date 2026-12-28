@@ -15,7 +15,7 @@ def test_admin_apps_redirect_to_launcher_with_error_flash(app):
 
         with client.session_transaction() as session:
             session["_user_id"] = "plain"
-        for path in ("/proxy/", "/dev/"):
+        for path in ("/proxy/", "/encryption/unlock"):
             response = client.get(path)
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/apps")

@@ -30,7 +30,7 @@ def _log_files():
     config = ConfigManager()
     path = config.log_file_path
     return [path, *(path.with_name(f'{path.name}.{index}')
-                    for index in range(1, config.dev.log_rotation_backup_count + 1))]
+                    for index in range(1, config.log.rotation_backup_count + 1))]
 
 
 def _reverse_lines(source, end):

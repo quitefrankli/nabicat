@@ -857,10 +857,6 @@ textarea.textarea-md {
   background: linear-gradient(135deg, #5B8FB9 0%, #301E67 100%);
 }
 
-.app-icon-dev {
-  background: linear-gradient(135deg, var(--hw-forest) 0%, #1b2a24 100%);
-}
-
 .cache-info-card {
   display: none;
 }

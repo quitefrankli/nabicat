@@ -48,7 +48,6 @@ class TestFormUsernameGrantsNoAccess:
     """Naming a user in a form field must never authenticate the request as them."""
 
     @pytest.mark.parametrize('method, url', [
-        ('get', '/dev/'),
         ('post', '/proxy/browse'),
         ('get', '/metrics/'),
     ])

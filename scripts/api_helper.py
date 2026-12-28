@@ -239,6 +239,39 @@ def cli():
     pass
 
 
+def _log_query(**filters) -> dict:
+    """Drop unset filters and resolve relative times against this machine's clock."""
+    from web_app.api.logs import parse_log_time
+
+    options = {key: value for key, value in filters.items() if value is not None}
+    for key in ('since', 'until'):
+        if key in options:
+            try:
+                options[key] = datetime.fromtimestamp(parse_log_time(options[key])).astimezone().isoformat()
+            except (ValueError, OverflowError):
+                raise click.BadParameter('Use an ISO timestamp or duration such as 30m or 2h', param_hint=f'--{key}') from None
+    return options
+
+
+def _fetch_log_events(options: dict, limit: float = math.inf):
+    """Yield up to ``limit`` matching log events, newest first, following the server's cursor."""
+    while limit:
+        options['limit'] = min(limit, ConfigManager().api_logs_page_size)
+        with send_request('api/logs', options, confirm_payload=False) as response:
+            page = _response_json(response)
+        events = page.get('events')
+        if not isinstance(events, list):
+            raise click.ClickException('Server returned invalid log events.')
+        yield from events
+        limit -= len(events)
+        cursor = page.get('next_cursor')
+        if not cursor:
+            break
+        if not events or not isinstance(cursor, str) or cursor == options.get('cursor'):
+            raise click.ClickException('Server returned an invalid log cursor.')
+        options = {'cursor': cursor}
+
+
 @cli.command()
 @click.option('-n', '--tail', type=click.IntRange(min=1), default=ConfigManager().api_logs_default_tail,
               show_default=True, help='Maximum number of matching events, newest first.')
@@ -253,47 +286,50 @@ def cli():
 @click.option('-o', '--output', type=click.Path(path_type=Path), help='Write results to this file.')
 def logs(tail, since, until, level, app, event, request_id, as_json, output):
     """Fetch retained application log events and tracebacks, newest first (admin only)."""
-    from web_app.api.logs import parse_log_time
-
-    options = {key: value for key, value in {
-        'since': since, 'until': until, 'level': level, 'app': app,
-        'event': event, 'request_id': request_id,
-    }.items() if value is not None}
-    for key in ('since', 'until'):
-        if key in options:
-            try:
-                options[key] = datetime.fromtimestamp(parse_log_time(options[key])).astimezone().isoformat()
-            except (ValueError, OverflowError):
-                raise click.BadParameter('Use an ISO timestamp or duration such as 30m or 2h', param_hint=f'--{key}') from None
+    options = _log_query(since=since, until=until, level=level, app=app, event=event, request_id=request_id)
     with ExitStack() as stack:
         destination = stack.enter_context(click.open_file(str(output), 'w', atomic=True)) if output else click.get_text_stream('stdout')
-        remaining = tail
-        while remaining:
-            options['limit'] = min(remaining, ConfigManager().api_logs_page_size)
-            with send_request('api/logs', options, confirm_payload=False) as response:
-                page = _response_json(response)
-            events = page.get('events')
-            if not isinstance(events, list):
-                raise click.ClickException('Server returned invalid log events.')
-            for item in events:
-                if as_json:
-                    line = json.dumps(item, ensure_ascii=False)
-                else:
-                    fields = item['fields']
-                    line = f"{item['timestamp']} {item['level']} {fields.get('app', '')} {fields.get('event', '')}"
-                    if fields.get('request_id'):
-                        line += f" request_id={fields['request_id']}"
-                    line += f"\n{item['message']}"
-                    if item.get('traceback'):
-                        line += f"\n{item['traceback']}"
-                click.echo(line, file=destination)
-            remaining -= len(events)
-            cursor = page.get('next_cursor')
-            if not cursor:
-                break
-            if not events or not isinstance(cursor, str) or cursor == options.get('cursor'):
-                raise click.ClickException('Server returned an invalid log cursor.')
-            options = {'cursor': cursor}
+        for item in _fetch_log_events(options, tail):
+            if as_json:
+                line = json.dumps(item, ensure_ascii=False)
+            else:
+                fields = item['fields']
+                line = f"{item['timestamp']} {item['level']} {fields.get('app', '')} {fields.get('event', '')}"
+                if fields.get('request_id'):
+                    line += f" request_id={fields['request_id']}"
+                line += f"\n{item['message']}"
+                if item.get('traceback'):
+                    line += f"\n{item['traceback']}"
+            click.echo(line, file=destination)
+
+
+@cli.command(name='map')
+@click.option('--since', help='Lower time bound: ISO timestamp or duration such as 12h or 7d.')
+@click.option('--until', help='Upper time bound: ISO timestamp or relative duration.')
+@click.option('--path', 'path_filter', help='Only requests to this path; globs such as /loft/* are allowed.')
+@click.option('--exclude-ip', 'excluded_ips', multiple=True, help='Leave out this IP or glob, e.g. 1.145.*; repeatable.')
+@click.option('--interval', type=click.Choice(['hour', 'day']), help='Chart interval; chosen from the time range when omitted.')
+@click.option('-o', '--output', type=click.Path(dir_okay=False, path_type=Path),
+              default=ConfigManager().client_map.default_output, show_default=True, help='HTML file to write.')
+def client_map(since, until, path_filter, excluded_ips, interval, output):
+    """Build a local map of client IPs from the server's request logs (admin only).
+
+    Covers every retained log unless --since is given. Public client IPs are
+    sent to ip-api.com to locate them.
+    """
+    from scripts.client_map import render_client_map
+
+    options = _log_query(since=since, until=until, event='request.started')
+    # The total is unknown until the last page, so count events as they arrive.
+    with click.progressbar(_fetch_log_events(options), label='Downloading request logs', show_pos=True,
+                           file=click.get_text_stream('stderr')) as events:
+        try:
+            page = render_client_map(events, path_filter=path_filter, excluded_ips=excluded_ips, interval=interval)
+        except requests.RequestException as error:
+            raise click.ClickException(f'Could not locate client IPs ({type(error).__name__}).') from None
+    output.touch(mode=ConfigManager().client_map.output_file_mode)
+    output.write_text(page, encoding='utf-8')
+    click.echo(f'Wrote {output.resolve()}')
 
 
 @cli.command()

@@ -82,7 +82,7 @@ class TestCanonicalRoutes:
 
 
 class TestAppLauncher:
-    def test_removed_apps_are_unavailable_and_dev_keeps_logs_and_map(self, client, auth_loader):
+    def test_removed_apps_are_unavailable(self, client, auth_loader):
         admin = User(username="admin", password="pw", folder="admin", is_admin=True)
         auth_loader(admin)
         with client.session_transaction() as session:
@@ -91,15 +91,9 @@ class TestAppLauncher:
         launcher = client.get("/apps")
         assert launcher.status_code == 200
         assert b"JSwipe" not in launcher.data
-        dev = client.get("/dev/")
-        assert dev.status_code == 200
-        assert b'data-dev-tab="logs"' in dev.data
-        assert b'data-dev-tab="map"' in dev.data
-        assert b"terminal" not in dev.data.lower()
-        assert client.get("/jswipe/").status_code == 404
-        for action in ("start", "input", "resize", "close"):
-            assert client.post(f"/dev/terminal/{action}").status_code == 404
-        assert client.get("/dev/terminal/output").status_code == 404
+        assert b"app-icon-dev" not in launcher.data
+        for path in ("/jswipe/", "/dev/", "/dev/logs", "/dev/map-data"):
+            assert client.get(path).status_code == 404
 
     def test_loft_card_uses_custom_icon(self, client):
         import web_app.__main__  # noqa: F401
@@ -131,8 +125,7 @@ class TestAppLauncher:
 
         assert response.status_code == 200
         assert b'<span class="section-label">Admin</span>' not in response.data
-        for app_id in ("proxy", "dev"):
-            assert f'app-icon-{app_id}'.encode() not in response.data
+        assert b"app-icon-proxy" not in response.data
 
 
 class TestUserModel:

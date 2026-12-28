@@ -261,17 +261,22 @@ class GPTActionsConfig:
 
 
 @dataclass
-class DevConfig:
-    log_relative_path: Path = Path("logs/web_app.log")
-    log_rotation_max_bytes: int = 5_000_000
-    log_rotation_backup_count: int = 20
-    log_viewer_file_count: int = 2
-    log_viewer_max_lines: int = 5000
-    map_geo_timeout_s: int = 8
-    map_geo_cache_ttl_s: int = 3600
-    map_geo_batch_size: int = 100
-    map_max_ips: int = 500
-    map_geo_url: str = "http://ip-api.com/batch"
+class LogConfig:
+    relative_path: Path = Path("logs/web_app.log")
+    rotation_max_bytes: int = 5_000_000
+    rotation_backup_count: int = 20
+
+
+@dataclass
+class ClientMapConfig:
+    default_output: str = "client_map.html"
+    output_file_mode: int = 0o600
+    max_ips: int = 500
+    tooltip_max_ips: int = 20
+    # The free plan has no HTTPS endpoint.
+    geo_url: str = "http://ip-api.com/batch"
+    geo_batch_size: int = 100
+    geo_timeout_s: int = 8
 
 
 @dataclass
@@ -585,7 +590,9 @@ class ConfigManager:
         self.api_helper_login_timeout_s = 10.0
         self.api_helper_payload_confirm_bytes = 1000
         self.api_logs_default_tail = 100
-        self.api_logs_page_size = 100
+        # Large enough that downloading every retained request stays within the
+        # default rate limit.
+        self.api_logs_page_size = 2000
         self.api_logs_read_chunk_bytes = 64 * 1024
         self.api_logs_cursor_max_age_s = 3600
         self.api_logs_cursor_salt = "api.logs.cursor"
@@ -749,7 +756,6 @@ class ConfigManager:
         self.cache_service_worker_prefix = "nabicat-cache-"
         self.cache_versioned_static_path_prefixes = (
             "/static/",
-            "/dev/static/",
             "/file_store/static/",
             "/loft/static/",
             "/metrics/static/",
@@ -779,7 +785,6 @@ class ConfigManager:
         self.ytdlp_update_timeout_s = 10.0
         self.access_denied_redirect_endpoint = "apps"
         self.admin_access_denied_message = "You need admin access to use this app."
-        self.dev_access_denied_api_prefixes = ("/dev/logs", "/dev/map-data")
         self.smtp_port = 587
         self.project_dir = Path.cwd()
         # TTL for the ephemeral RSA keypair minted during the encrypted-request
@@ -796,7 +801,8 @@ class ConfigManager:
         self.rate_limits = RateLimitConfig()
         self.encryption = EncryptionConfig(lambda: self.save_data_path, lambda: self.debug_mode)
         self.gpt_actions = GPTActionsConfig()
-        self.dev = DevConfig()
+        self.log = LogConfig()
+        self.client_map = ClientMapConfig()
         self.loft = LoftConfig()
         self.file_store = FileStoreConfig()
         self.proxy = ProxyConfig()
@@ -811,7 +817,7 @@ class ConfigManager:
 
     @property
     def log_file_path(self) -> Path:
-        return self.save_data_path / self.dev.log_relative_path
+        return self.save_data_path / self.log.relative_path
 
     @property
     def flask_secret_key(self) -> str:

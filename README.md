@@ -136,6 +136,14 @@ journalctl -u 'nabicat-scheduled-job@*' --since today
 sudo tail -f /home/nabi/.nabicat/data/logs/web_app.log  # structured web and scheduled-job events
 ```
 
+From a development machine, admins can query the same events over HTTPS, or build
+a local map of where requests come from:
+
+```bash
+uv run --locked api-helper logs --since 1h --level error
+uv run --locked api-helper map --since 7d --path '/loft/*'  # writes client_map.html
+```
+
 ### Misc
 
 to bring down the server

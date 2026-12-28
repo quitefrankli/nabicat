@@ -29,8 +29,8 @@ def configure_logging(debug: bool) -> None:
             ConcurrentRotatingFileHandler(
                 str(log_path),
                 chmod=config.app_data_file_mode,
-                maxBytes=config.dev.log_rotation_max_bytes,
-                backupCount=config.dev.log_rotation_backup_count,
+                maxBytes=config.log.rotation_max_bytes,
+                backupCount=config.log.rotation_backup_count,
             )
         ]
     logging.basicConfig(

@@ -19,7 +19,6 @@ def register_all_blueprints(app):
     from web_app.api import api_api
     from web_app.proxy import proxy_api
     from web_app.loft import loft_api, quitefrankli_api
-    from web_app.dev import dev_api
     from web_app.simulations import simulations_api
     from web_app.oauth import oauth_api
     from web_app.todoist.api import actions_api
@@ -37,7 +36,6 @@ def register_all_blueprints(app):
         proxy_api,
         loft_api,
         quitefrankli_api,
-        dev_api,
         simulations_api,
         oauth_api,
         actions_api,
@@ -84,20 +82,17 @@ def require_login_blueprint(blueprint) -> None:
         pass
 
 
-def require_admin_blueprint(blueprint, message: str | None = None, api_prefixes: tuple[str, ...] = ()) -> None:
+def require_admin_blueprint(blueprint, message: str | None = None) -> None:
     """Gate every route in ``blueprint`` behind admin access."""
     @blueprint.before_request
     @flask_login.login_required
     def _require_admin():
         if not flask_login.current_user.is_admin:
-            return redirect_with_access_denied(
-                message or ConfigManager().admin_access_denied_message,
-                api_prefixes,
-            )
+            return redirect_with_access_denied(message or ConfigManager().admin_access_denied_message)
 
 
-def redirect_with_access_denied(message: str, api_prefixes: tuple[str, ...] = ()):
-    if request.method != 'GET' or any(request.path.startswith(prefix) for prefix in api_prefixes):
+def redirect_with_access_denied(message: str):
+    if request.method != 'GET':
         flask.abort(403)
     config = ConfigManager()
     flask.flash(message, category='error')

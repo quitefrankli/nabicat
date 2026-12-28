@@ -2,150 +2,51 @@ class MapView {
     constructor() {
         this.mapEl = document.getElementById('client-map');
         this.listEl = document.getElementById('map-list');
-        this.statusEl = document.getElementById('map-status');
-        this.refreshBtn = document.getElementById('map-refresh-btn');
-        this.uniqueEl = document.getElementById('map-unique');
-        this.locatedEl = document.getElementById('map-located');
-        this.requestsEl = document.getElementById('map-requests');
-        this.pathInput = document.getElementById('map-path-filter');
-        this.pathClear = document.getElementById('map-path-clear');
-        this.ipExcludeInput = document.getElementById('map-ip-exclude');
-        this.ipClear = document.getElementById('map-ip-clear');
-        this.fromInput = document.getElementById('map-from');
-        this.toInput = document.getElementById('map-to');
-        this.intervalSelect = document.getElementById('map-interval');
         this.chartCanvas = document.getElementById('map-hit-chart');
         this.chartRange = document.getElementById('map-chart-range');
         this.chartTooltip = document.getElementById('map-chart-tooltip');
         this.chartBars = [];
-        this.map = null;
-        this.layer = null;
-        this.loaded = false;
-
-        this.bindEvents();
     }
 
-    bindEvents() {
-        this.refreshBtn.addEventListener('click', () => this.load());
-        this.pathInput.addEventListener('keydown', e => this.loadOnEnter(e));
-        this.pathInput.addEventListener('input', () => {
-            this.pathClear.style.display = this.pathInput.value ? 'block' : 'none';
-        });
-        this.pathClear.addEventListener('click', () => {
-            this.pathInput.value = '';
-            this.pathClear.style.display = 'none';
-            this.load();
-        });
-        this.ipExcludeInput.addEventListener('keydown', e => this.loadOnEnter(e));
-        this.ipExcludeInput.addEventListener('input', () => {
-            this.ipClear.style.display = this.ipExcludeInput.value ? 'block' : 'none';
-        });
-        this.ipClear.addEventListener('click', () => {
-            this.ipExcludeInput.value = '';
-            this.ipClear.style.display = 'none';
-            this.load();
-        });
-        [this.fromInput, this.toInput, this.intervalSelect].forEach(control => {
-            control.addEventListener('change', () => this.load());
-        });
+    render({ points, series, limited }) {
+        this.renderChart(series);
         this.chartCanvas.addEventListener('mousemove', e => this.showChartTooltip(e));
         this.chartCanvas.addEventListener('mouseleave', () => this.hideChartTooltip());
-    }
+        window.addEventListener('resize', () => this.renderChart(series));
 
-    loadOnEnter(e) {
-        if (e.key === 'Enter') this.load();
-    }
-
-    activate() {
-        if (!this.loaded) {
-            this.loaded = true;
-            this.load();
-            return;
-        }
-        if (this.map) {
-            setTimeout(() => this.map.invalidateSize(), 0);
-        }
-    }
-
-    async load() {
-        this.statusEl.textContent = 'loading...';
-        this.listEl.innerHTML = '<div class="log-status"><i class="bi bi-hourglass-split"></i> Loading map...</div>';
-        try {
-            const res = await fetch(this.buildDataUrl());
-            if (!res.ok) throw new Error(res.status);
-            const data = await res.json();
-            this.render(data);
-        } catch (_) {
-            this.statusEl.textContent = 'failed';
-            this.listEl.innerHTML = '<div class="log-status">Failed to load map data.</div>';
-        }
-    }
-
-    buildDataUrl() {
-        const params = new URLSearchParams();
-        const pathFilter = this.pathInput.value.trim();
-        const excludedIps = this.ipExcludeInput.value.trim();
-        if (pathFilter) params.set('path', pathFilter);
-        if (excludedIps) params.set('exclude_ips', excludedIps);
-        if (this.fromInput.value) params.set('from', this.fromInput.value);
-        if (this.toInput.value) params.set('to', this.toInput.value);
-        if (this.intervalSelect.value !== 'auto') params.set('interval', this.intervalSelect.value);
-        const qs = params.toString();
-        return qs ? `/dev/map-data?${qs}` : '/dev/map-data';
-    }
-
-    render(data) {
-        const points = data.points || [];
-        const summary = data.summary || {};
-        this.uniqueEl.textContent = this.formatNumber(summary.unique_ips || 0);
-        this.locatedEl.textContent = this.formatNumber(summary.located_ips || 0);
-        this.requestsEl.textContent = this.formatNumber(summary.request_count || 0);
-        this.statusEl.textContent = points.length ? `${points.length} pins` : 'no public locations';
-        this.renderChart(data.series || {});
-
-        this.ensureMap();
-        this.layer.clearLayers();
-
+        this.createMap();
         if (!points.length) {
-            this.map.setView([20, 0], 2);
-            this.listEl.innerHTML = '<div class="log-status">No geolocated public client IPs found.</div>';
+            this.listEl.innerHTML = '<div class="map-note">No geolocated public client IPs found.</div>';
             return;
         }
 
         const bounds = [];
         points.forEach(point => {
-            const count = Number(point.count || 0);
-            const radius = Math.max(6, Math.min(28, 5 + Math.sqrt(count) * 2.2));
-            const marker = L.circleMarker([point.lat, point.lon], {
+            const radius = Math.max(6, Math.min(28, 5 + Math.sqrt(point.count) * 2.2));
+            L.circleMarker([point.lat, point.lon], {
                 radius,
                 color: '#2D4A3E',
                 weight: 1.5,
                 fillColor: '#E07A5F',
                 fillOpacity: 0.72,
-            }).bindPopup(this.popupHtml(point));
-            marker.addTo(this.layer);
+            }).bindPopup(this.popupHtml(point)).addTo(this.map);
             bounds.push([point.lat, point.lon]);
         });
-
         this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 5 });
-        this.renderList(points, summary);
-        setTimeout(() => this.map.invalidateSize(), 0);
+        this.renderList(points, limited);
     }
 
-    ensureMap() {
-        if (this.map) return;
+    createMap() {
         this.map = L.map(this.mapEl, { worldCopyJump: true }).setView([20, 0], 2);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 18,
-            attribution: '&copy; OpenStreetMap contributors',
+        // OpenStreetMap's own tile server refuses pages opened from disk, which send no Referer.
+        L.maplibreGL({
+            style: 'https://tiles.openfreemap.org/styles/bright',
+            attributionControl: { customAttribution: 'OpenFreeMap &copy; OpenMapTiles, data from OpenStreetMap' },
         }).addTo(this.map);
-        this.layer = L.layerGroup().addTo(this.map);
     }
 
-    renderList(points, summary) {
+    renderList(points, limited) {
         const rows = points
-            .slice()
-            .sort((a, b) => Number(b.count || 0) - Number(a.count || 0))
             .map(point => {
                 const place = [point.city, point.region, point.country].filter(Boolean).join(', ') || 'Unknown';
                 return `
@@ -157,8 +58,8 @@ class MapView {
                         <span class="map-list-count">${this.formatNumber(point.count)}</span>
                     </button>`;
             }).join('');
-        const limited = summary.limited ? '<div class="map-note">Showing the highest-volume IPs only.</div>' : '';
-        this.listEl.innerHTML = `${limited}${rows}`;
+        const note = limited ? '<div class="map-note">Showing the highest-volume IPs only.</div>' : '';
+        this.listEl.innerHTML = `${note}${rows}`;
         this.listEl.querySelectorAll('.map-list-row').forEach(row => {
             row.addEventListener('click', () => {
                 this.map.setView([Number(row.dataset.lat), Number(row.dataset.lon)], 6);
@@ -190,7 +91,7 @@ class MapView {
     }
 
     renderChart(series) {
-        const points = series.points || [];
+        const points = series.points;
         const ctx = this.chartCanvas.getContext('2d');
         const rect = this.chartCanvas.getBoundingClientRect();
         const dpr = window.devicePixelRatio || 1;
@@ -293,6 +194,8 @@ class MapView {
     }
 
     hideChartTooltip() {
-        if (this.chartTooltip) this.chartTooltip.style.display = 'none';
+        this.chartTooltip.style.display = 'none';
     }
 }
+
+new MapView().render(JSON.parse(document.getElementById('map-data').textContent));
