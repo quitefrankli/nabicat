@@ -19,7 +19,7 @@ def test_new_metric_button_opens_dialog(metrics_page):
     expect(metrics_page.locator("#newMetricModal")).to_be_visible()
 
 
-def test_long_descriptions_are_fully_visible_when_creating_and_editing(metrics_page):
+def test_long_descriptions_and_notes_are_fully_visible(metrics_page):
     text = "\n".join(f"Line {number}" for number in range(15))
     shows_all_text = "field => field.scrollHeight <= field.clientHeight"
 
@@ -39,3 +39,16 @@ def test_long_descriptions_are_fully_visible_when_creating_and_editing(metrics_p
     description = metrics_page.locator(".modal.show").get_by_label("Description")
     expect(description).to_have_value(text)
     assert description.evaluate(shows_all_text)
+    metrics_page.locator(".modal.show button[type='submit']").click()
+    expect(metrics_page.locator(".modal.show")).to_have_count(0)
+
+    metrics_page.locator("[data-bs-target^='#logMetricModal']").first.click()
+    modal = metrics_page.locator(".modal.show")
+    expect(modal).to_have_css("opacity", "1")
+    modal.get_by_label("Value").fill("70")
+    note = modal.get_by_label("Note")
+    assert note.bounding_box()["height"] >= 80
+    note.fill(text)
+    assert note.evaluate(shows_all_text)
+    modal.locator("button[type='submit']").click()
+    expect(metrics_page.locator(".metric-data-note")).to_have_text(text)

@@ -5,7 +5,10 @@
 {# A metric's subplots are fixed here; they are added, renamed and deleted in the Edit Metric dialog. #}
 {% macro subplot_field(metric, field_id, include_main) %}
 {% if metric.subplots %}
-<div class="form-floating mb-3">
+<div class="mb-3">
+    <label for="{{ field_id }}" class="form-label">
+        <i class="bi bi-bezier2 me-2"></i>Subplot
+    </label>
     <select class="form-select" name="subplot" id="{{ field_id }}">
         {% if include_main %}
         <option value="">{{ metric.name }} (main)</option>
@@ -14,9 +17,6 @@
         <option value="{{ subplot }}">{{ subplot }}</option>
         {% endfor %}
     </select>
-    <label for="{{ field_id }}">
-        <i class="bi bi-bezier2 me-2"></i>Subplot
-    </label>
 </div>
 {% else %}
 <input type="hidden" name="subplot" value="">
@@ -24,16 +24,17 @@
 {% endmacro %}
 
 {% macro note_field(field_id) %}
-<div class="form-floating mb-3">
-    <textarea
-        class="form-control metric-note-textarea"
-        name="note"
-        id="{{ field_id }}"
-        maxlength="{{ config.metrics_note_max_length }}"
-        placeholder="Note"></textarea>
-    <label for="{{ field_id }}">
+<div class="mb-3">
+    <label for="{{ field_id }}" class="form-label">
         <i class="bi bi-chat-left-text me-2"></i>Note (optional)
     </label>
+    <textarea
+        class="form-control textarea-sm"
+        name="note"
+        id="{{ field_id }}"
+        rows="3"
+        maxlength="{{ config.metrics_note_max_length }}"
+        placeholder="Note"></textarea>
 </div>
 {% endmacro %}
 
@@ -220,18 +221,18 @@
                 </div>
                 <form action="{{ url_for('.log_metric', metric_id=metric.id) }}" method="post" data-async-mutation>
                     <div class="modal-body metric-modal-body">
-                        <div class="form-floating mb-3">
-                            <input type="number" step="any" class="form-control" name="value" id="logValue{{ metric.id }}" placeholder="Enter value" required data-initial-focus>
-                            <label for="logValue{{ metric.id }}">
+                        <div class="mb-3">
+                            <label for="logValue{{ metric.id }}" class="form-label">
                                 <i class="bi bi-123 me-2"></i>Value
                                 {% if metric.unit %} ({{ metric.unit }}){% endif %}
                             </label>
+                            <input type="number" step="any" class="form-control" name="value" id="logValue{{ metric.id }}" placeholder="Enter value" required data-initial-focus>
                         </div>
-                        <div class="form-floating mb-3">
-                            <input type="datetime-local" class="form-control" name="date" id="logDate{{ metric.id }}">
-                            <label for="logDate{{ metric.id }}">
+                        <div class="mb-3">
+                            <label for="logDate{{ metric.id }}" class="form-label">
                                 <i class="bi bi-calendar-event me-2"></i>Date (leave blank for now)
                             </label>
+                            <input type="datetime-local" class="form-control" name="date" id="logDate{{ metric.id }}">
                         </div>
                         {{ subplot_field(metric, 'logSubplot' ~ metric.id, false) }}
                         {{ note_field('logNote' ~ metric.id) }}
@@ -269,18 +270,18 @@
                     <input type="hidden" name="index">
                     <input type="hidden" name="original_date">
                     <div class="modal-body metric-modal-body">
-                        <div class="form-floating mb-3">
-                            <input type="number" step="any" class="form-control" name="value" id="editPointValue{{ metric.id }}" placeholder="Value" required>
-                            <label for="editPointValue{{ metric.id }}">
+                        <div class="mb-3">
+                            <label for="editPointValue{{ metric.id }}" class="form-label">
                                 <i class="bi bi-123 me-2"></i>Value
                                 {% if metric.unit %} ({{ metric.unit }}){% endif %}
                             </label>
+                            <input type="number" step="any" class="form-control" name="value" id="editPointValue{{ metric.id }}" placeholder="Value" required>
                         </div>
-                        <div class="form-floating mb-3">
-                            <input type="datetime-local" class="form-control" name="date" id="editPointDate{{ metric.id }}" required>
-                            <label for="editPointDate{{ metric.id }}">
+                        <div class="mb-3">
+                            <label for="editPointDate{{ metric.id }}" class="form-label">
                                 <i class="bi bi-calendar-event me-2"></i>Date
                             </label>
+                            <input type="datetime-local" class="form-control" name="date" id="editPointDate{{ metric.id }}" required>
                         </div>
                         {{ subplot_field(metric, 'editPointSubplot' ~ metric.id, metric.has_main_points) }}
                         {{ note_field('editPointNote' ~ metric.id) }}

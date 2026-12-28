@@ -150,10 +150,6 @@
   font-size: 4rem;
 }
 
-.metric-note-textarea {
-  min-height: 80px;
-}
-
 .metric-data-note {
   padding-left: 1.25rem;
   white-space: pre-wrap;

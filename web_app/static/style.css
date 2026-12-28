@@ -503,11 +503,27 @@ h6 {
   border-radius: 0 0 var(--hw-radius-lg) var(--hw-radius-lg);
 }
 
-/* The element selector is needed to override Bootstrap's textarea.form-control. */
+/* Text boxes that grow with their text. Where that is unsupported, `rows` sizes them and they
+   keep a resize handle. The element selector is needed to override Bootstrap's textarea.form-control. */
+textarea.textarea-sm,
+textarea.textarea-md {
+  field-sizing: content;
+  resize: vertical;
+}
+
+textarea.textarea-sm {
+  min-height: 100px;
+}
+
 textarea.textarea-md {
   min-height: 180px;
-  field-sizing: content; /* grows with the text where supported; `rows` sizes it elsewhere */
-  resize: vertical;
+}
+
+@supports (field-sizing: content) {
+  textarea.textarea-sm,
+  textarea.textarea-md {
+    resize: none;
+  }
 }
 
 .auth-page-row {
