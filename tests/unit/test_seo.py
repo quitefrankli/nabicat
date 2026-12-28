@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from bs4 import BeautifulSoup
 from web_app.data_interface import DataInterface as BaseDataInterface
 
 from web_app.loft.data_interface import DataInterface
@@ -61,6 +62,17 @@ def test_robots_txt_allows_crawlers_and_advertises_sitemap(client):
         "Allow: /\n"
         "Sitemap: https://nabicat.site/sitemap.xml\n"
     )
+
+
+def test_front_page_introduces_the_site_to_search_engines(client, loft_posts):
+    head = BeautifulSoup(client.get("/").data, "html.parser").head
+
+    assert head.title.text == "NabiCat - My cat's website"
+    description = head.find("meta", attrs={"name": "description"})["content"]
+    assert "cat photos" in description
+    # Search results cut longer descriptions off.
+    assert len(description) <= 160
+    assert head.find("meta", property="og:site_name")["content"] == "NabiCat"
 
 
 def test_public_pages_render_seo_metadata(client):

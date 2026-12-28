@@ -4,17 +4,16 @@
 {% set on_new_post = request.endpoint == 'loft.new_post' %}
 <details class="loft-contents" data-loft-contents>
     <summary class="loft-contents-summary">
+        {% if request.endpoint == 'home' %}
         <span class="loft-contents-heading">contents</span>
-        <span class="loft-contents-current">· {{ current_topic or ('new post' if on_new_post else 'everything') }}</span>
+        {% else %}
+        <a class="loft-contents-heading" href="{{ url_for('home') }}" title="Back to all posts">contents</a>
+        <span class="loft-contents-current">· {{ current_topic or 'new post' }}</span>
+        {% endif %}
         <i class="bi bi-chevron-down loft-contents-chevron" aria-hidden="true"></i>
     </summary>
     <nav aria-label="Loft topics">
         <ul class="loft-contents-list">
-            <li>
-                <a class="loft-contents-link" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>
-                    <span>everything</span><span class="loft-contents-leader" aria-hidden="true"></span><span>{{ posts_by_project | map(attribute='posts') | map('length') | sum }}</span>
-                </a>
-            </li>
             {% for project in posts_by_project %}
             <li>
                 <a class="loft-contents-link" href="{{ url_for('loft.view_project', project=project.name) }}"{% if current_topic == project.name %} aria-current="{{ 'page' if topic else 'true' }}"{% endif %}>

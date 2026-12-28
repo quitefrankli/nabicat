@@ -1,4 +1,4 @@
-{# The same on every page: apps and account when signed in, otherwise ways to get an account. #}
+{# The same on every page: apps and account when signed in, otherwise an account icon leading to the login page. #}
 <div class="navbar-account">
   {% if current_user.is_authenticated %}
   <div class="dropdown">
@@ -21,7 +21,8 @@
   {% else %}
   {# Sign-in pages already carry a return address; anywhere else it is the page being read. #}
   {% set return_to = next or (request.path if request.method == 'GET' and request.blueprint != 'account_api' else none) %}
-  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('account_api.login', next=return_to) }}">Log in</a>
-  <a class="btn btn-primary btn-sm" href="{{ url_for('account_api.register', next=return_to) }}">Create account</a>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('account_api.login', next=return_to) }}" title="Log in or create an account" aria-label="Log in or create an account">
+    <i class="bi bi-person-circle navbar-account-icon" aria-hidden="true"></i>
+  </a>
   {% endif %}
 </div>

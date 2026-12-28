@@ -9,14 +9,14 @@
 ## ADDED Requirements
 
 ### Requirement: Navbar on every page
-The navbar of every page SHALL offer logged-out viewers login and creating an account, both returning to the page being viewed, and SHALL show them no link to `/apps` or menu of apps. It SHALL show logged-in viewers a link to `/accounts` with an account icon, and their username where there is room, and a menu of the apps they can use that ends with a link to `/apps`.
+The navbar of every page SHALL show logged-out viewers an account icon leading to the login page, which also offers creating an account; both SHALL return to the page being viewed. It SHALL show them no link to `/apps` or menu of apps. It SHALL show logged-in viewers a link to `/accounts` with an account icon, and their username where there is room, and a menu of the apps they can use that ends with a link to `/apps`.
 
 #### Scenario: Visitor sees the navbar
 - **WHEN** an anonymous visitor opens `/`
-- **THEN** the navbar offers login and creating an account, and shows no apps menu
+- **THEN** the navbar shows an account icon leading to the login page, and no apps menu
 
 #### Scenario: Reader creates an account
-- **WHEN** a visitor reading a Loft post creates an account from the navbar
+- **WHEN** a visitor reading a Loft post follows the account icon and creates an account
 - **THEN** they land back on that post
 
 #### Scenario: User switches apps

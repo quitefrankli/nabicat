@@ -72,10 +72,10 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
     assert "draft.webp" not in visitor_page and "hidden.webp" not in visitor_page
     assert _contents_entry("cats", 2) in visitor_page
     assert "secrets" not in visitor_page
-    # Besides Loft pages, visitors get the navbar's sign-in links and the invitation to post.
+    # Besides Loft pages, visitors get the navbar's account icon and the invitation to post.
     invitation = "/account/register?next=/loft/new"
     assert [href for href in _link_targets(visitor_page) if href != "/" and not href.startswith("/loft/")] == [
-        "/account/login?next=/", "/account/register?next=/", invitation,
+        "/account/login?next=/", invitation,
     ]
     assert client.get("/loft/secrets/").status_code == 404
 
@@ -94,6 +94,7 @@ def test_front_page_shows_public_pictures_and_only_loft_links(client, projects_d
 
     topic_page = client.get("/loft/secrets/").get_data(as_text=True)
     assert 'href="/loft/secrets/" aria-current="page"' in topic_page
+    assert '<a class="loft-contents-heading" href="/"' in topic_page
     assert client.get("/loft/").headers["Location"] == "/"
 
 

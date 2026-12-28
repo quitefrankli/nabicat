@@ -28,7 +28,7 @@ Caveat (see `UIUX.md`).
 ### The board (every Loft page)
 
 - `loft_shell.html` is the layout: cutouts, contents card and a `board` block. Every Loft page extends it, directly or through `loft_scrapbook.html`. Raw posts and forms go on a `.loft-sheet`; gallery polaroids sit straight on the kraft.
-- `loft_contents.html` marks the current entry from `topic` (topic pages), `project_name` (post and edit pages) or the endpoint (front page, new post), and counts "everything" itself, so views pass only `posts_by_project`.
+- `loft_contents.html` marks the current entry from `topic` (topic pages), `project_name` (post and edit pages) or the endpoint (new post), so views pass only `posts_by_project`.
 - The contents card is sticky on wide screens, which is why the board uses `overflow: clip` rather than `hidden`.
 
 ### Scrapbook pages (front page and topic pages)

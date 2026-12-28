@@ -76,11 +76,11 @@ def test_every_page_has_the_same_navbar_with_apps_and_account_only_when_signed_i
     for path in ("/", "/qread/"):
         visitor = soup(path).select_one("nav.navbar")
         assert visitor.select_one(f'a[href="/account/login?next={path}"]')
-        assert visitor.select_one(f'a[href="/account/register?next={path}"]')
+        assert not visitor.select('a[href^="/account/register"]')
         assert not visitor.select('a[href="/apps"], a[href="/accounts"], .dropdown-menu')
 
-    # Switching between the sign-in pages keeps the page to go back to.
-    assert soup("/account/login?next=/qread/").select_one('nav a[href="/account/register?next=/qread/"]')
+    # The login page offers creating an account and keeps the page to go back to.
+    assert soup("/account/login?next=/qread/").select_one('main a[href="/account/register?next=/qread/"]')
 
     login_url = client.get("/accounts").headers["Location"]
     assert parse_qs(urlparse(login_url).query)["next"] == ["/accounts"]
