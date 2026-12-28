@@ -306,16 +306,13 @@ def logs(tail, since, until, level, app, event, request_id, as_json, output):
 @cli.command(name='map')
 @click.option('--since', help='Lower time bound: ISO timestamp or duration such as 12h or 7d.')
 @click.option('--until', help='Upper time bound: ISO timestamp or relative duration.')
-@click.option('--path', 'path_filter', help='Only requests to this path; globs such as /loft/* are allowed.')
-@click.option('--exclude-ip', 'excluded_ips', multiple=True, help='Leave out this IP or glob, e.g. 1.145.*; repeatable.')
-@click.option('--interval', type=click.Choice(['hour', 'day']), help='Chart interval; chosen from the time range when omitted.')
 @click.option('-o', '--output', type=click.Path(dir_okay=False, path_type=Path),
               default=ConfigManager().client_map.default_output, show_default=True, help='HTML file to write.')
-def client_map(since, until, path_filter, excluded_ips, interval, output):
+def client_map(since, until, output):
     """Build a local map of client IPs from the server's request logs (admin only).
 
-    Covers every retained log unless --since is given. Public client IPs are
-    sent to ip-api.com to locate them.
+    Covers every retained log unless --since is given; the page itself has the
+    filters. Client IPs are sent to ip-api.com to locate them.
     """
     from scripts.client_map import render_client_map
 
@@ -324,7 +321,7 @@ def client_map(since, until, path_filter, excluded_ips, interval, output):
     with click.progressbar(_fetch_log_events(options), label='Downloading request logs', show_pos=True,
                            file=click.get_text_stream('stderr')) as events:
         try:
-            page = render_client_map(events, path_filter=path_filter, excluded_ips=excluded_ips, interval=interval)
+            page = render_client_map(events)
         except requests.RequestException as error:
             raise click.ClickException(f'Could not locate client IPs ({type(error).__name__}).') from None
     output.touch(mode=ConfigManager().client_map.output_file_mode)

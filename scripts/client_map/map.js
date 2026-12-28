@@ -1,93 +1,206 @@
 class MapView {
-    constructor() {
-        this.mapEl = document.getElementById('client-map');
+    constructor({ visitors, paths }) {
+        this.visitors = visitors;
+        this.paths = paths;
+        this.country = null;
+        this.filters = document.getElementById('map-filters');
         this.listEl = document.getElementById('map-list');
         this.chartCanvas = document.getElementById('map-hit-chart');
         this.chartRange = document.getElementById('map-chart-range');
         this.chartTooltip = document.getElementById('map-chart-tooltip');
         this.chartBars = [];
-    }
-
-    render({ points, series, limited }) {
-        this.renderChart(series);
-        this.chartCanvas.addEventListener('mousemove', e => this.showChartTooltip(e));
-        this.chartCanvas.addEventListener('mouseleave', () => this.hideChartTooltip());
-        window.addEventListener('resize', () => this.renderChart(series));
+        this.markers = new Map();
 
         this.createMap();
-        if (!points.length) {
-            this.listEl.innerHTML = '<div class="map-note">No geolocated public client IPs found.</div>';
-            return;
-        }
-
-        const bounds = [];
-        points.forEach(point => {
-            const radius = Math.max(6, Math.min(28, 5 + Math.sqrt(point.count) * 2.2));
-            L.circleMarker([point.lat, point.lon], {
-                radius,
-                color: '#2D4A3E',
-                weight: 1.5,
-                fillColor: '#E07A5F',
-                fillOpacity: 0.72,
-            }).bindPopup(this.popupHtml(point)).addTo(this.map);
-            bounds.push([point.lat, point.lon]);
-        });
-        this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 5 });
-        this.renderList(points, limited);
+        this.filters.addEventListener('input', () => this.update());
+        this.filters.addEventListener('submit', e => e.preventDefault());
+        this.listEl.addEventListener('click', e => this.selectRow(e.target.closest('.map-list-row')));
+        this.chartCanvas.addEventListener('mousemove', e => this.showChartTooltip(e));
+        this.chartCanvas.addEventListener('mouseleave', () => this.hideChartTooltip());
+        window.addEventListener('resize', () => this.renderChart(this.series));
+        this.update();
     }
 
     createMap() {
-        this.map = L.map(this.mapEl, { worldCopyJump: true }).setView([20, 0], 2);
+        this.map = L.map('client-map', { worldCopyJump: true }).setView([20, 0], 2);
         // OpenStreetMap's own tile server refuses pages opened from disk, which send no Referer.
         L.maplibreGL({
             style: 'https://tiles.openfreemap.org/styles/bright',
             attributionControl: { customAttribution: 'OpenFreeMap &copy; OpenMapTiles, data from OpenStreetMap' },
         }).addTo(this.map);
+        this.layer = L.layerGroup().addTo(this.map);
     }
 
-    renderList(points, limited) {
-        const rows = points
-            .map(point => {
-                const place = [point.city, point.region, point.country].filter(Boolean).join(', ') || 'Unknown';
-                return `
-                    <button class="map-list-row" data-lat="${point.lat}" data-lon="${point.lon}">
-                        <span class="map-list-main">
-                            <strong>${this.esc(point.ip)}</strong>
-                            <span>${this.esc(place)}</span>
-                        </span>
-                        <span class="map-list-count">${this.formatNumber(point.count)}</span>
-                    </button>`;
-            }).join('');
-        const note = limited ? '<div class="map-note">Showing the highest-volume IPs only.</div>' : '';
-        this.listEl.innerHTML = `${note}${rows}`;
-        this.listEl.querySelectorAll('.map-list-row').forEach(row => {
-            row.addEventListener('click', () => {
-                this.map.setView([Number(row.dataset.lat), Number(row.dataset.lon)], 6);
-            });
+    // '*' matches anything; text without it matches anywhere when `partial`.
+    matcher(pattern, partial = false) {
+        const source = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+        return new RegExp(partial && !pattern.includes('*') ? source : `^${source}$`);
+    }
+
+    /** Visitors passing every filter but the country, each with the hits that match the path. */
+    matchingVisitors({ kind, path, minimum, excluded }) {
+        const pathMatcher = this.matcher(path.trim(), true);
+        const pathMatches = this.paths.map(value => pathMatcher.test(value));
+        const excludedMatchers = excluded.split(',').map(ip => ip.trim()).filter(Boolean).map(ip => this.matcher(ip));
+        const matching = this.visitors
+            .map(visitor => ({ visitor, hits: visitor.hits.filter(([, index]) => pathMatches[index]) }))
+            .filter(({ visitor, hits }) => hits.length >= Math.max(1, Number(minimum))
+                && !excludedMatchers.some(matcher => matcher.test(visitor.ip)))
+            .sort((a, b) => b.hits.length - a.hits.length);
+        const shown = matching.filter(({ visitor }) => kind === 'all' || visitor.bot === (kind === 'bots'));
+        const hiddenBots = kind === 'people' ? matching.length - shown.length : 0;
+        return { shown, hiddenBots };
+    }
+
+    update() {
+        const filters = Object.fromEntries(new FormData(this.filters));
+        const { shown, hiddenBots } = this.matchingVisitors(filters);
+        const countries = new Map();
+        shown.forEach(({ visitor }) => {
+            const country = this.countryOf(visitor);
+            countries.set(country, (countries.get(country) || 0) + 1);
         });
+        if (!countries.has(this.country)) this.country = null;
+        const selected = shown.filter(({ visitor }) => !this.country || this.countryOf(visitor) === this.country);
+
+        const show = (id, value) => { document.getElementById(id).textContent = this.formatNumber(value); };
+        show('map-visitors', selected.length);
+        show('map-countries', new Set(selected.filter(({ visitor }) => visitor.location)
+            .map(({ visitor }) => visitor.location.country)).size);
+        show('map-requests', selected.reduce((total, { hits }) => total + hits.length, 0));
+        show('map-bots-hidden', hiddenBots);
+
+        this.renderMarkers(selected);
+        this.renderList(countries, selected);
+        this.series = this.buildSeries(selected, filters.interval);
+        this.renderChart(this.series);
     }
 
-    popupHtml(point) {
-        const place = [point.city, point.region, point.country].filter(Boolean).join(', ') || 'Unknown location';
-        const network = point.isp ? `<div>${this.esc(point.isp)}</div>` : '';
-        const flags = [point.proxy ? 'Proxy' : '', point.hosting ? 'Hosting' : ''].filter(Boolean).join(' / ');
-        const flagHtml = flags ? `<div class="map-popup-flags">${this.esc(flags)}</div>` : '';
+    renderMarkers(selected) {
+        this.layer.clearLayers();
+        this.markers.clear();
+        const located = selected.filter(({ visitor }) => visitor.location);
+        located.forEach(({ visitor, hits }) => {
+            const { lat, lon } = visitor.location;
+            const marker = L.circleMarker([lat, lon], {
+                radius: Math.max(6, Math.min(28, 5 + Math.sqrt(hits.length) * 2.2)),
+                color: '#2D4A3E',
+                weight: 1.5,
+                fillColor: visitor.bot ? '#8A9A8A' : '#E07A5F',
+                fillOpacity: 0.72,
+            }).bindPopup(() => this.popupHtml(visitor, hits)).addTo(this.layer);
+            this.markers.set(visitor.ip, marker);
+        });
+        if (located.length) {
+            const bounds = located.map(({ visitor: { location } }) => [location.lat, location.lon]);
+            this.map.fitBounds(bounds, { padding: [28, 28], maxZoom: 5 });
+        }
+    }
+
+    renderList(countries, selected) {
+        const row = (attributes, title, detail, count) => `
+            <button type="button" class="map-list-row" ${attributes}>
+                <span class="map-list-main"><strong>${this.esc(title)}</strong><span>${this.esc(detail)}</span></span>
+                <span class="map-list-count">${this.formatNumber(count)}</span>
+            </button>`;
+        const countryRows = [...countries]
+            .sort((a, b) => b[1] - a[1])
+            .map(([country, count]) => row(
+                `data-country="${this.esc(country)}" aria-pressed="${country === this.country}"`, country, '', count));
+        const visitorRows = selected.map(({ visitor, hits }) => row(
+            `data-ip="${this.esc(visitor.ip)}"`, visitor.ip,
+            [visitor.bot ? 'Likely bot' : '', this.placeOf(visitor)].filter(Boolean).join(' · '), hits.length));
+        this.listEl.innerHTML = selected.length
+            ? `<h2>Visitors by country</h2>${countryRows.join('')}<h2>Requests by visitor</h2>${visitorRows.join('')}`
+            : '<div class="map-note">No visitors match these filters.</div>';
+    }
+
+    selectRow(row) {
+        if (!row) return;
+        if (row.dataset.country) {
+            this.country = row.dataset.country === this.country ? null : row.dataset.country;
+            this.update();
+            return;
+        }
+        const marker = this.markers.get(row.dataset.ip);
+        if (marker) {
+            this.map.setView(marker.getLatLng(), 6);
+            marker.openPopup();
+        }
+    }
+
+    popupHtml(visitor, hits) {
+        const { location } = visitor;
+        const visits = new Map();
+        visitor.hits.forEach(([, index]) => visits.set(index, (visits.get(index) || 0) + 1));
+        const topPaths = [...visits]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([index, count]) => `<li>${this.esc(this.paths[index])} (${this.formatNumber(count)})</li>`);
+        const times = hits.map(([time]) => time);
+        const when = time => this.esc(new Date(time * 1000).toLocaleString());
+        const signs = [...visitor.signs, location.proxy ? 'Uses a proxy or VPN' : ''].filter(Boolean);
         return `
             <div class="map-popup">
-                <strong>${this.esc(point.ip)}</strong>
-                <div>${this.esc(place)}</div>
-                ${network}
-                <div>${this.formatNumber(point.count)} requests</div>
-                ${flagHtml}
+                <strong>${this.esc(visitor.ip)}</strong>
+                <div>${this.esc(this.placeOf(visitor))}</div>
+                <div>${this.esc(location.isp)}</div>
+                ${visitor.users.length ? `<div>Signed in as ${this.esc(visitor.users.join(', '))}</div>` : ''}
+                <div>${this.formatNumber(hits.length)} requests</div>
+                <div>${when(times.reduce((a, b) => Math.min(a, b)))} to ${when(times.reduce((a, b) => Math.max(a, b)))}</div>
+                ${signs.length ? `<div class="map-popup-flags">${this.esc(signs.join(' / '))}</div>` : ''}
+                <ul>${topPaths.join('')}</ul>
             </div>`;
     }
 
+    countryOf(visitor) {
+        return visitor.location?.country || 'Unknown location';
+    }
+
+    placeOf({ location }) {
+        return location
+            ? [location.city, location.region, location.country].filter(Boolean).join(', ')
+            : 'Unknown location';
+    }
+
     esc(value) {
-        return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+        return String(value).replace(/[&<>"']/g, char => entities[char]);
     }
 
     formatNumber(value) {
-        return Number(value || 0).toLocaleString();
+        return value.toLocaleString();
+    }
+
+    buildSeries(selected, interval) {
+        let first = Infinity;
+        let last = -Infinity;
+        selected.forEach(({ hits }) => hits.forEach(([time]) => {
+            first = Math.min(first, time * 1000);
+            last = Math.max(last, time * 1000);
+        }));
+        const bucket = interval || (last - first > 4 * 24 * 60 * 60 * 1000 ? 'day' : 'hour');
+        const floor = time => {
+            const date = new Date(time);
+            return bucket === 'day' ? date.setHours(0, 0, 0, 0) : date.setMinutes(0, 0, 0);
+        };
+        const next = time => {
+            const date = new Date(time);
+            // Days are not always 24 hours long.
+            return bucket === 'day' ? date.setDate(date.getDate() + 1) : time + 60 * 60 * 1000;
+        };
+        const buckets = new Map();
+        if (selected.length) {
+            for (let time = floor(first); time <= last; time = next(time)) {
+                buckets.set(time, { time, count: 0, ips: new Map() });
+            }
+        }
+        selected.forEach(({ visitor, hits }) => hits.forEach(([time]) => {
+            const point = buckets.get(floor(time * 1000));
+            point.count += 1;
+            point.ips.set(visitor.ip, (point.ips.get(visitor.ip) || 0) + 1);
+        }));
+        return { bucket, points: [...buckets.values()] };
     }
 
     renderChart(series) {
@@ -138,7 +251,7 @@ class MapView {
             const h = Math.max(value ? 2 : 0, (value / max) * plotH);
             const y = pad.top + plotH - h;
             ctx.fillRect(x, y, barW, h);
-            this.chartBars.push({ x, y, w: barW, h, point, bucket: series.bucket || 'hour' });
+            this.chartBars.push({ x, y, w: barW, h, point, bucket: series.bucket });
         });
 
         ctx.fillStyle = '#5A6B5A';
@@ -156,7 +269,7 @@ class MapView {
         ctx.fillText(first.toLocaleString([], labelOptions), pad.left, height - 8);
         ctx.textAlign = 'right';
         ctx.fillText(last.toLocaleString([], labelOptions), width - pad.right, height - 8);
-        this.chartRange.textContent = `${points.length} ${series.bucket || 'hour'} buckets`;
+        this.chartRange.textContent = `${points.length} ${series.bucket} buckets`;
     }
 
     showChartTooltip(e) {
@@ -175,11 +288,12 @@ class MapView {
         const dateOptions = hit.bucket === 'day'
             ? { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }
             : { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric' };
-        const ipRows = (hit.point.ips || [])
+        const ips = [...hit.point.ips].sort((a, b) => b[1] - a[1]);
+        const ipRows = ips
             .slice(0, 8)
-            .map(item => `<div><code>${this.esc(item.ip)}</code><span>${this.formatNumber(item.count)}</span></div>`)
+            .map(([ip, count]) => `<div><code>${this.esc(ip)}</code><span>${this.formatNumber(count)}</span></div>`)
             .join('');
-        const more = (hit.point.ips || []).length > 8 ? '<div class="map-tooltip-muted">More IPs hidden</div>' : '';
+        const more = ips.length > 8 ? '<div class="map-tooltip-muted">More IPs hidden</div>' : '';
         this.chartTooltip.innerHTML = `
             <strong>${this.esc(when.toLocaleString([], dateOptions))}</strong>
             <div class="map-tooltip-total">${this.formatNumber(hit.point.count)} hits</div>
@@ -198,4 +312,4 @@ class MapView {
     }
 }
 
-new MapView().render(JSON.parse(document.getElementById('map-data').textContent));
+new MapView(JSON.parse(document.getElementById('map-data').textContent));

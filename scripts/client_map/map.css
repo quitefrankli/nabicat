@@ -58,6 +58,36 @@ body {
     color: var(--hw-text-primary);
 }
 
+.map-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--hw-border);
+    color: var(--hw-text-secondary);
+    font-size: 0.8rem;
+}
+
+.map-filters label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.map-filters input,
+.map-filters select {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--hw-sage);
+    border-radius: var(--hw-radius-sm);
+    background: white;
+    color: var(--hw-text-primary);
+    font: inherit;
+}
+
+.map-filters input[type="number"] {
+    width: 4.5rem;
+}
+
 .map-layout {
     flex: 1;
     display: grid;
@@ -216,6 +246,17 @@ body {
     padding: 0.18rem 0.5rem;
 }
 
+.map-list h2 {
+    margin: 0.6rem 0 0.4rem;
+    color: var(--hw-text-secondary);
+    font-size: 0.78rem;
+}
+
+.map-list-row[aria-pressed="true"] {
+    border-color: var(--hw-sage);
+    background: rgba(135, 168, 120, 0.2);
+}
+
 .map-note {
     margin: 0 0 0.55rem;
     color: var(--hw-text-muted);
@@ -230,6 +271,11 @@ body {
 
 .map-popup strong {
     font-family: 'SF Mono', 'Consolas', 'Monaco', monospace;
+}
+
+.map-popup ul {
+    margin: 0.3rem 0 0;
+    padding-left: 1rem;
 }
 
 .map-popup-flags {

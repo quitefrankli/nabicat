@@ -141,7 +141,7 @@ a local map of where requests come from:
 
 ```bash
 uv run --locked api-helper logs --since 1h --level error
-uv run --locked api-helper map --since 7d --path '/loft/*'  # writes client_map.html
+uv run --locked api-helper map --since 7d  # writes client_map.html
 ```
 
 ### Misc

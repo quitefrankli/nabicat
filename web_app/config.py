@@ -271,11 +271,15 @@ class LogConfig:
 class ClientMapConfig:
     default_output: str = "client_map.html"
     output_file_mode: int = 0o600
-    max_ips: int = 500
-    tooltip_max_ips: int = 20
+    # A client is called a prober when at least this share of its requests, and
+    # this many of them, are for URLs the site does not have.
+    prober_unknown_share: float = 0.5
+    prober_min_unknown: int = 3
     # The free plan has no HTTPS endpoint.
     geo_url: str = "http://ip-api.com/batch"
     geo_batch_size: int = 100
+    # It allows 15 batches a minute.
+    geo_max_ips: int = 1500
     geo_timeout_s: int = 8
 
 

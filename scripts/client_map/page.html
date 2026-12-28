@@ -14,13 +14,31 @@
 <body>
   <header class="map-header">
     <h1>Client IP map</h1>
-    <span class="map-stat">Unique <strong>{{ '{:,}'.format(unique_ips) }}</strong></span>
-    <span class="map-stat">Located <strong>{{ '{:,}'.format(data.points|length) }}</strong></span>
-    <span class="map-stat">Requests <strong>{{ '{:,}'.format(request_count) }}</strong></span>
-    {% if path_filter %}<span class="map-stat">Path <strong>{{ path_filter }}</strong></span>{% endif %}
-    {% if excluded_ips %}<span class="map-stat">Excluding <strong>{{ excluded_ips|join(', ') }}</strong></span>{% endif %}
+    <span class="map-stat">Visitors <strong id="map-visitors"></strong></span>
+    <span class="map-stat">Countries <strong id="map-countries"></strong></span>
+    <span class="map-stat">Requests <strong id="map-requests"></strong></span>
+    <span class="map-stat">Likely bots hidden <strong id="map-bots-hidden"></strong></span>
     <span class="map-generated">Generated {{ generated_at.strftime('%Y-%m-%d %H:%M %Z') }}</span>
   </header>
+  <form class="map-filters" id="map-filters">
+    <label>Show
+      <select name="kind">
+        <option value="people">Likely people</option>
+        <option value="bots">Likely bots</option>
+        <option value="all">Everyone</option>
+      </select>
+    </label>
+    <label>Visited path <input name="path" type="search" placeholder="/loft or /loft/*/edit" autocomplete="off"></label>
+    <label>Minimum requests <input name="minimum" type="number" min="1" value="1"></label>
+    <label>Exclude IPs <input name="excluded" type="search" placeholder="1.145.*, 8.8.8.8" autocomplete="off"></label>
+    <label>Chart
+      <select name="interval">
+        <option value="">Auto</option>
+        <option value="hour">Hourly</option>
+        <option value="day">Daily</option>
+      </select>
+    </label>
+  </form>
   <main class="map-layout">
     <div class="client-map" id="client-map"></div>
     <div class="map-list" id="map-list"></div>

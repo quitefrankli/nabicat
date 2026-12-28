@@ -1,4 +1,4 @@
-"""The map command turns downloaded request logs into a standalone page."""
+"""The map command turns downloaded request logs into a standalone page that separates people from bots."""
 
 import json
 from datetime import datetime
@@ -11,27 +11,33 @@ from click.testing import CliRunner
 
 from scripts import api_helper
 
+HOSTING_IPS = {"45.33.32.156", "159.89.1.1"}
 
-def request_event(time, ip, path):
-    return {
-        "timestamp": datetime.fromisoformat(time).astimezone().isoformat(), "level": "INFO", "message": "",
-        "traceback": "", "fields": {"event": "request.started", "ip": ip, "path": path},
-    }
+
+def request_events(ip, *paths, route="/known", user=None):
+    return [{
+        "timestamp": datetime(2026, 5, 12, 10).astimezone().isoformat(), "level": "INFO", "message": "",
+        "traceback": "",
+        "fields": {"event": "request.started", "ip": ip, "path": path, "route": route, "user": user},
+    } for path in paths]
 
 
 @pytest.fixture
 def run_map(monkeypatch, tmp_path):
-    """Serve two pages of logs, locate every IP asked about, and return the page and the calls made."""
+    """Serve two pages of logs and return the written page, its data and the calls made."""
     pages = [
         {"next_cursor": "older", "events": [
-            request_event("2026-05-12T12:05:00", "1.1.1.1", "/loft/dogs"),
-            request_event("2026-05-12T10:45:00", "8.8.8.8", "/loft/cats"),
-            request_event("2026-05-12T10:30:00", "127.0.0.1", "/loft/cats"),
+            *request_events("1.1.1.1", "/loft/dogs", "/loft/static/loft.css"),
+            # A returning browser has its assets cached and only checks the service worker.
+            *request_events("1.145.63.44", "/", "/service-worker.js"),
+            *request_events("127.0.0.1", "/"),
+            *request_events("159.89.1.1", "/todoist/", user="alice"),
         ]},
         {"next_cursor": None, "events": [
-            request_event("2026-05-12T10:15:00", "8.8.8.8", "/loft/cats"),
-            request_event("2026-05-12T10:10:00", "9.9.9.9", None),
-            request_event("2026-05-12T10:05:00", "1.145.63.44", "/metrics/"),
+            *request_events("1.1.1.1", None, route="/file_store/<path:path>"),
+            *request_events("8.8.8.8", "/admin", "/login.php", "/x", "/static/style.css", route=None),
+            *request_events("9.9.9.9", "/robots.txt", "/"),
+            *request_events("45.33.32.156", "/", "/static/style.css"),
         ]},
     ]
     log_queries, located = [], []
@@ -49,15 +55,15 @@ def run_map(monkeypatch, tmp_path):
         return MagicMock(json=lambda: [{
             "status": "success", "query": ip, "country": "Australia", "regionName": "NSW", "city": "Sydney",
             "lat": -33.8, "lon": 151.2, "isp": "</script><script>alert(1)</script>",
-            "proxy": False, "hosting": True,
+            "proxy": False, "hosting": ip in HOSTING_IPS,
         } for ip in json])
 
     monkeypatch.setattr(api_helper, "send_request", send)
     monkeypatch.setattr(requests, "post", locate)
     output = tmp_path / "map.html"
 
-    def run(*args):
-        result = CliRunner().invoke(api_helper.cli, ["map", "-o", str(output), *args])
+    def run():
+        result = CliRunner().invoke(api_helper.cli, ["map", "-o", str(output)])
         assert result.exit_code == 0, result.output
         page = BeautifulSoup(output.read_text(), "html.parser")
         return page, json.loads(page.select_one("#map-data").string), log_queries, located
@@ -72,24 +78,27 @@ def test_map_covers_every_page_of_request_logs(run_map):
     assert log_queries[0]["event"] == "request.started"
     assert log_queries[1]["cursor"] == "older"
     assert "127.0.0.1" not in located
-    assert {point["ip"]: point["count"] for point in data["points"]} == {
-        "8.8.8.8": 2, "1.1.1.1": 1, "9.9.9.9": 1, "1.145.63.44": 1,
-    }
-    assert data["series"]["bucket"] == "hour"
-    assert [point["count"] for point in data["series"]["points"]] == [5, 0, 1]
-    assert data["series"]["points"][0]["ips"][0] == {"ip": "8.8.8.8", "count": 2}
-    assert [stat.string for stat in page.select(".map-stat strong")] == ["5", "4", "6"]
+    visitor = next(visitor for visitor in data["visitors"] if visitor["ip"] == "1.1.1.1")
+    assert [data["paths"][index] for _, index in visitor["hits"]] == [
+        "/loft/dogs", "/loft/static/loft.css", "/file_store/<path:path>",
+    ]
     # Text from the location service cannot break out of the embedded data.
     assert "alert(1)" not in "".join(script.text for script in page.select("script:not(#map-data)"))
     assert run_map.output.stat().st_mode & 0o777 == 0o600
 
 
-def test_map_filters_paths_and_ips(run_map):
-    _, data, _, located = run_map("--path", "/loft/*", "--exclude-ip", "1.1.*", "--interval", "day")
+def test_map_explains_which_visitors_look_like_bots(run_map):
+    _, data, _, _ = run_map()
 
-    assert located == ["8.8.8.8"]
-    assert data["series"]["bucket"] == "day"
-    assert [point["count"] for point in data["series"]["points"]] == [3]
+    assert {visitor["ip"]: visitor["signs"] for visitor in data["visitors"] if visitor["bot"]} == {
+        "8.8.8.8": ["Mostly tried pages that don't exist"],
+        "9.9.9.9": ["Read robots.txt", "Never loaded styles or scripts"],
+        "45.33.32.156": ["Comes from a hosting provider"],
+    }
+    # Signed-in users are people even when they use a hosted VPN.
+    assert {visitor["ip"] for visitor in data["visitors"] if not visitor["bot"]} == {
+        "1.1.1.1", "1.145.63.44", "159.89.1.1",
+    }
 
 
 def test_map_reports_a_failed_lookup_without_writing_a_page(run_map, monkeypatch):
