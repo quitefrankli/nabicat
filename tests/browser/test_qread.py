@@ -1,26 +1,12 @@
-from pathlib import Path
 from threading import Thread
 
 import pytest
-from flask import Flask
-from flask_login import LoginManager
 from playwright.sync_api import expect
 from werkzeug.serving import make_server
 
 
 @pytest.fixture
-def qread_url():
-    from web_app.qread import qread_api
-
-    app = Flask(
-        __name__, template_folder=str(Path("web_app/templates").resolve()),
-        static_folder=str(Path("web_app/static").resolve()),
-    )
-    app.config.update(SECRET_KEY="qread-test", WTF_CSRF_ENABLED=False)
-    login = LoginManager(app)
-    login.user_loader(lambda _: None)
-    app.jinja_env.globals["csrf_token"] = lambda: "test"
-    app.register_blueprint(qread_api)
+def qread_url(app):
     server = make_server("127.0.0.1", 0, app)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()

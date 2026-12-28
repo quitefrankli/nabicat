@@ -518,6 +518,17 @@ class ProxyConfig:
 
 
 @dataclass(frozen=True)
+class LauncherApp:
+    """An app listed on the launcher and in the navbar's Apps menu."""
+    name: str
+    path: str
+    icon: str
+    style: str
+    # Static file shown on the launcher instead of the icon: (endpoint, filename).
+    image: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True)
 class HomeScreenApp:
     """An app users can add to their phone's home screen."""
     name: str
@@ -575,6 +586,25 @@ class ConfigManager:
         # "module:attribute" of the app's Flask Blueprint. Apps that are not
         # installed are skipped.
         self.external_apps = {"/infer": "infer.web:blueprint"}
+        self.launcher_apps = {
+            "Public": (
+                LauncherApp("QRead", "/qread", "bi-qr-code-scan", "app-icon-simulations"),
+                LauncherApp("Loft", "/", "bi-images", "app-icon-loft", ("loft.static", "loft-icon.webp")),
+                LauncherApp("Simulations", "/simulations", "bi-grid-3x3-gap-fill", "app-icon-simulations"),
+            ),
+            "Private": (
+                LauncherApp("Metrics", "/metrics", "bi-graph-up-arrow", "app-icon-metrics"),
+                LauncherApp("Tubio", "/tubio", "bi-music-note-beamed", "app-icon-tubio"),
+                LauncherApp("Todoist", "/todoist", "bi-check2-square", "app-icon-todoist"),
+                LauncherApp("File Store", "/file_store", "bi-cloud-upload-fill", "app-icon-file-store"),
+            ),
+        }
+        # Listed for admins only, after the others.
+        self.launcher_admin_apps = {
+            "Admin": (
+                LauncherApp("Proxy", "/proxy", "bi-globe2", "app-icon-proxy"),
+            ),
+        }
         # Keyed by request app (see web_routes._request_app); "web" covers the
         # pages outside any subapp. Icons are shared static files because some
         # subapps serve theirs only after login.

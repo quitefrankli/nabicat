@@ -225,6 +225,12 @@ h6 {
   margin-left: auto;
 }
 
+@media (min-width: 992px) {
+  .navbar-account {
+    order: 1;
+  }
+}
+
 .navbar-account .btn {
   display: inline-flex;
   align-items: center;
@@ -232,8 +238,24 @@ h6 {
   padding: 0.25rem 0.75rem;
 }
 
+.navbar-account-label {
+  margin-left: 0.4rem;
+}
+
+.navbar-apps-menu {
+  max-height: calc(100vh - 6rem);
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+}
+
+.navbar-apps-menu .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 40px;
+}
+
 .navbar-account-icon {
-  margin-right: 0.4rem;
   font-size: 1.25rem;
   line-height: 1;
 }
@@ -751,34 +773,6 @@ textarea.textarea-md {
   background: linear-gradient(135deg, #4A7C59 0%, #6B9E78 100%);
 }
 
-.home-account-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-  margin: 1rem 0 2rem;
-  color: var(--hw-text-secondary);
-  font-size: 0.85rem;
-}
-
-.home-account-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--hw-text-secondary);
-  text-decoration: none;
-  transition: color var(--hw-transition-fast);
-}
-
-.home-account-link:hover,
-.home-account-link:focus-visible {
-  color: var(--hw-forest);
-}
-
 .account-page {
   max-width: 44rem;
   margin: 2rem auto;
@@ -1104,8 +1098,8 @@ textarea.textarea-md {
     padding-inline: 0.4rem;
   }
 
-  .navbar-account-name {
-    max-width: 4.75rem;
+  .navbar-account-label {
+    display: none;
   }
 
   .account-section {

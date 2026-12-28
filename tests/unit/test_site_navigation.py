@@ -17,7 +17,7 @@ def test_shared_app_link_survives_login_and_account_actions_land_on_the_right_pa
     _add_user("friend", "pw")
 
     launcher = client.get("/apps").get_data(as_text=True)
-    assert 'href="/account/login"' in launcher
+    assert 'href="/account/login?next=/apps"' in launcher
 
     shared = client.get("/tubio/")
     assert shared.status_code == 302
@@ -66,28 +66,35 @@ def test_visitor_pinning_their_own_post_signs_up_and_reaches_the_new_post_page(c
     assert off_site.headers["Location"] == "/apps"
 
 
-def test_navbar_leads_to_the_account_page_and_links_only_admins_to_apps(client):
+def test_every_page_has_the_same_navbar_with_apps_and_account_only_when_signed_in(client, unlocked_keyholder):
     _add_user("friend", "pw")
     _add_user("boss", "pw", is_admin=True)
 
     def soup(path):
         return BeautifulSoup(client.get(path).text, "html.parser")
 
-    visitor = soup("/").select_one("nav.navbar")
-    assert visitor.select_one('a[href="/account/login"]')
-    assert not visitor.select('a[href="/apps"], a[href="/accounts"]')
+    for path in ("/", "/qread/"):
+        visitor = soup(path).select_one("nav.navbar")
+        assert visitor.select_one(f'a[href="/account/login?next={path}"]')
+        assert visitor.select_one(f'a[href="/account/register?next={path}"]')
+        assert not visitor.select('a[href="/apps"], a[href="/accounts"], .dropdown-menu')
+
+    # Switching between the sign-in pages keeps the page to go back to.
+    assert soup("/account/login?next=/qread/").select_one('nav a[href="/account/register?next=/qread/"]')
 
     login_url = client.get("/accounts").headers["Location"]
     assert parse_qs(urlparse(login_url).query)["next"] == ["/accounts"]
 
-    for username, role, sees_apps in (("friend", "Member", False), ("boss", "Admin", True)):
+    for username, role, sees_proxy in (("friend", "Member", False), ("boss", "Admin", True)):
         login = client.post("/account/login", data={"username": username, "password": "pw", "next": "/accounts"})
         assert login.headers["Location"] == "/accounts"
-        nav = soup("/").select_one("nav.navbar")
-        assert username in nav.select_one('a[href="/accounts"]').text
-        assert not nav.select('form, a[href="/account/login"]')
-        assert bool(nav.select('a[href="/apps"]')) is sees_apps
-        assert soup("/apps").select_one('a[href="/accounts"]')
+        for path in ("/", "/apps", "/metrics/", "/todoist/", "/file_store/", "/tubio/", "/accounts"):
+            nav = soup(path).select_one("nav.navbar")
+            assert username in nav.select_one('a[href="/accounts"]').text
+            assert not nav.select('form, a[href^="/account/login"]')
+            menu = {link["href"] for link in nav.select(".dropdown-menu a")}
+            assert {"/", "/metrics", "/todoist", "/file_store", "/tubio", "/apps"} <= menu
+            assert ("/proxy" in menu) is sees_proxy
 
         account = soup("/accounts").main
         assert account.h1.text == username and role in account.header.text
@@ -95,4 +102,4 @@ def test_navbar_leads_to_the_account_page_and_links_only_admins_to_apps(client):
         logout, revoke = (form["action"] for form in account.select("form"))
         assert client.post(revoke).headers["Location"] == "/accounts"
         assert client.post(logout).headers["Location"] == "/?clear_cache=1"
-        assert soup("/").select_one('nav a[href="/account/login"]')
+        assert soup("/").select_one('nav a[href^="/account/login"]')

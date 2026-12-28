@@ -1,14 +1,27 @@
-{# Who is signed in, linking to their account page. Pages opt in through root_base's `navbar_account` block. #}
+{# The same on every page: apps and account when signed in, otherwise ways to get an account. #}
 <div class="navbar-account">
   {% if current_user.is_authenticated %}
-  {% if current_user.is_admin %}
-  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('apps') }}"><i class="bi bi-grid-fill me-1 d-none d-md-inline" aria-hidden="true"></i>Apps</a>
-  {% endif %}
-  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('accounts') }}" title="Account: {{ current_user.id }}">
-    <i class="bi bi-person-circle navbar-account-icon" aria-hidden="true"></i><span class="visually-hidden">Account:</span>
-    <span class="navbar-account-name">{{ current_user.id }}</span>
+  <div class="dropdown">
+    <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Apps">
+      <i class="bi bi-grid-fill" aria-hidden="true"></i><span class="navbar-account-label">Apps</span>
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end navbar-apps-menu">
+      {% for group_apps in launcher_apps.values() %}
+      {% for app in group_apps %}
+      <li><a class="dropdown-item" href="{{ app.path }}"><i class="bi {{ app.icon }}" aria-hidden="true"></i>{{ app.name }}</a></li>
+      {% endfor %}
+      <li><hr class="dropdown-divider"></li>
+      {% endfor %}
+      <li><a class="dropdown-item" href="{{ url_for('apps') }}"><i class="bi bi-grid" aria-hidden="true"></i>All apps</a></li>
+    </ul>
+  </div>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('accounts') }}" title="Account: {{ current_user.id }}" aria-label="Account: {{ current_user.id }}">
+    <i class="bi bi-person-circle navbar-account-icon" aria-hidden="true"></i><span class="navbar-account-label navbar-account-name">{{ current_user.id }}</span>
   </a>
   {% else %}
-  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('account_api.login') }}">Login</a>
+  {# Sign-in pages already carry a return address; anywhere else it is the page being read. #}
+  {% set return_to = next or (request.path if request.method == 'GET' and request.blueprint != 'account_api' else none) %}
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('account_api.login', next=return_to) }}">Log in</a>
+  <a class="btn btn-primary btn-sm" href="{{ url_for('account_api.register', next=return_to) }}">Create account</a>
   {% endif %}
 </div>

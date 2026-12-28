@@ -19,6 +19,14 @@ from web_app.error_pages import http_error_response
 from web_app.logging_utils import log_event
 
 
+def _launcher_apps(config: ConfigManager) -> dict:
+    """The apps the viewer can use, by group."""
+    user = flask_login.current_user
+    if user.is_authenticated and user.is_admin:
+        return config.launcher_apps | config.launcher_admin_apps
+    return config.launcher_apps
+
+
 def inject_app_name():
     config = ConfigManager()
     app_key = _request_app()
@@ -29,6 +37,7 @@ def inject_app_name():
         home_screen_icon=(home_screen_app or default_app).icon,
         home_screen_manifest_key=app_key if home_screen_app else None,
         theme_color=config.theme_color,
+        launcher_apps=_launcher_apps(config),
         cache_browser_max_size_bytes=config.cache_browser_max_size_bytes,
         cache_service_worker_prefix=config.cache_service_worker_prefix,
         cache_service_worker_ready_timeout_ms=config.cache_service_worker_ready_timeout_ms,
@@ -263,7 +272,6 @@ def sitemap():
     base_url = cfg.site_url.rstrip("/")
     urls = [
         url_for('home'),
-        url_for('apps'),
         url_for('privacy'),
         url_for('simulations_api.index'),
         url_for('simulations_api.game_of_life'),
