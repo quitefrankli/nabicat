@@ -517,6 +517,15 @@ class ProxyConfig:
     )
 
 
+@dataclass(frozen=True)
+class HomeScreenApp:
+    """An app users can add to their phone's home screen."""
+    name: str
+    icon: str
+    # Without one, the icon opens the page it was added from.
+    start_url: str | None = None
+
+
 class ConfigManager:
     _instance = None  # Class-level variable to store the single instance
 
@@ -566,6 +575,20 @@ class ConfigManager:
         # "module:attribute" of the app's Flask Blueprint. Apps that are not
         # installed are skipped.
         self.external_apps = {"/infer": "infer.web:blueprint"}
+        # Keyed by request app (see web_routes._request_app); "web" covers the
+        # pages outside any subapp. Icons are shared static files because some
+        # subapps serve theirs only after login.
+        self.default_home_screen_app = "web"
+        self.home_screen_apps = {
+            "web": HomeScreenApp("NabiCat", "home-screen/nabicat.png"),
+            "file_store": HomeScreenApp("File Store", "home-screen/file-store.png", "/file_store/"),
+            "metrics": HomeScreenApp("Metrics", "home-screen/metrics.png", "/metrics/"),
+            "todoist": HomeScreenApp("Todoist", "home-screen/todoist.png", "/todoist/"),
+            "tubio": HomeScreenApp("Tubio", "home-screen/tubio.png", "/tubio/"),
+        }
+        self.home_screen_icon_size = "512x512"
+        self.theme_color = "#87A878"
+        self.home_screen_background_color = "#F3F8EE"
         # Remote MCP endpoint for AI assistant custom connectors (Claude, ChatGPT).
         self.mcp_url_prefix = "/mcp"
         self.mcp_server_name = "nabicat"

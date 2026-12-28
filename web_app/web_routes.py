@@ -21,8 +21,14 @@ from web_app.logging_utils import log_event
 
 def inject_app_name():
     config = ConfigManager()
+    app_key = _request_app()
+    home_screen_app = config.home_screen_apps.get(app_key)
+    default_app = config.home_screen_apps[config.default_home_screen_app]
     return dict(
         app_name="NabiCat",
+        home_screen_icon=(home_screen_app or default_app).icon,
+        home_screen_manifest_key=app_key if home_screen_app else None,
+        theme_color=config.theme_color,
         cache_browser_max_size_bytes=config.cache_browser_max_size_bytes,
         cache_service_worker_prefix=config.cache_service_worker_prefix,
         cache_service_worker_ready_timeout_ms=config.cache_service_worker_ready_timeout_ms,
@@ -203,6 +209,30 @@ def privacy():
     return render_template('privacy.html')
 
 
+def web_manifest(app_key):
+    config = ConfigManager()
+    app = config.home_screen_apps.get(app_key)
+    if app is None:
+        abort(404)
+    manifest = {
+        "name": app.name,
+        "short_name": app.name,
+        # The whole site, so signing in stays inside the installed app.
+        "scope": "/",
+        "display": "standalone",
+        "theme_color": config.theme_color,
+        "background_color": config.home_screen_background_color,
+        "icons": [{
+            "src": url_for("static", filename=app.icon),
+            "sizes": config.home_screen_icon_size,
+            "type": "image/png",
+        }],
+    }
+    if app.start_url:
+        manifest["id"] = manifest["start_url"] = app.start_url
+    return Response(json.dumps(manifest), mimetype="application/manifest+json")
+
+
 def service_worker():
     """Serve service worker from root for proper scope"""
     config = ConfigManager()
@@ -287,6 +317,7 @@ def register_web_routes(app):
     app.add_url_rule("/accounts", view_func=accounts)
     app.add_url_rule("/privacy", view_func=privacy)
     app.add_url_rule("/service-worker.js", view_func=service_worker)
+    app.add_url_rule("/manifest/<app_key>.webmanifest", view_func=web_manifest)
     app.add_url_rule("/sitemap.xml", view_func=sitemap)
     app.add_url_rule("/robots.txt", view_func=robots_txt)
     legacy_methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]

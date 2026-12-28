@@ -40,8 +40,11 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="{{ app_name }}">
-    <meta name="theme-color" content="#87A878">
-    <link rel="apple-touch-icon" href="{{ url_for('static', filename='nabicat.png') }}">
+    <meta name="theme-color" content="{{ theme_color }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=home_screen_icon) }}">
+    {% if home_screen_manifest_key %}
+    <link rel="manifest" href="{{ url_for('web_manifest', app_key=home_screen_manifest_key) }}">
+    {% endif %}
     <meta name="format-detection" content="telephone=no, email=no">
     
     <!-- CSRF token for all forms -->
