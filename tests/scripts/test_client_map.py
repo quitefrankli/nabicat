@@ -11,7 +11,7 @@ from click.testing import CliRunner
 
 from scripts import api_helper
 
-HOSTING_IPS = {"45.33.32.156", "159.89.1.1"}
+HOSTING_IPS = {"45.33.32.156", "159.89.1.1", "159.89.2.2"}
 
 
 def request_events(ip, *paths, route="/known", user=None):
@@ -35,9 +35,15 @@ def run_map(monkeypatch, tmp_path):
         ]},
         {"next_cursor": None, "events": [
             *request_events("1.1.1.1", None, route="/file_store/<path:path>"),
-            *request_events("8.8.8.8", "/admin", "/login.php", "/x", "/static/style.css", route=None),
+            *request_events("8.8.8.8", "/admin", "/login.php", "/x", route=None),
             *request_events("9.9.9.9", "/robots.txt", "/"),
-            *request_events("45.33.32.156", "/", "/static/style.css"),
+            *request_events("45.33.32.156", "/"),
+            # People: a VPN, a lone odd visit, and a browser trying missing pages and icons.
+            *request_events("159.89.2.2", "/", "/static/style.css"),
+            *request_events("203.50.2.71", "/"),
+            *request_events("61.9.194.49", "/a", "/b", "/c", "/static/x", route=None),
+            *request_events("139.130.4.5", "/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png",
+                            route=None),
         ]},
     ]
     log_queries, located = [], []
@@ -87,17 +93,16 @@ def test_map_covers_every_page_of_request_logs(run_map):
     assert run_map.output.stat().st_mode & 0o777 == 0o600
 
 
-def test_map_explains_which_visitors_look_like_bots(run_map):
+def test_map_calls_a_visitor_a_bot_only_on_combined_evidence(run_map):
     _, data, _, _ = run_map()
 
     assert {visitor["ip"]: visitor["signs"] for visitor in data["visitors"] if visitor["bot"]} == {
-        "8.8.8.8": ["Mostly tried pages that don't exist"],
-        "9.9.9.9": ["Read robots.txt", "Never loaded styles or scripts"],
-        "45.33.32.156": ["Comes from a hosting provider"],
+        "8.8.8.8": ["Never loaded styles or scripts", "Mostly tried pages that don't exist"],
+        "9.9.9.9": ["Never loaded styles or scripts", "Read robots.txt"],
+        "45.33.32.156": ["Never loaded styles or scripts", "Comes from a hosting provider"],
     }
-    # Signed-in users are people even when they use a hosted VPN.
     assert {visitor["ip"] for visitor in data["visitors"] if not visitor["bot"]} == {
-        "1.1.1.1", "1.145.63.44", "159.89.1.1",
+        "1.1.1.1", "1.145.63.44", "159.89.1.1", "159.89.2.2", "203.50.2.71", "61.9.194.49", "139.130.4.5",
     }
 
 

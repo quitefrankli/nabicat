@@ -5,9 +5,6 @@ from playwright.sync_api import expect
 
 from scripts import client_map
 
-# Stands in for the map library, which the page loads from a CDN: every call returns the same object.
-MAP_LIBRARY_STUB = "window.L = new Proxy(function () {}, { get: () => window.L, apply: () => window.L });"
-
 
 @pytest.fixture
 def map_page(page, tmp_path, monkeypatch):
@@ -28,10 +25,11 @@ def map_page(page, tmp_path, monkeypatch):
         {"timestamp": "2026-05-12T10:00:00+00:00", "fields": {"ip": ip, "path": path, "route": "/known"}}
         for ip, paths in visits.items() for path in paths
     ]))
-    page.route("https://**", lambda route: route.abort())
-    page.add_init_script(MAP_LIBRARY_STUB)
+    requested = []
+    page.on("request", lambda request: requested.append(request.url))
     page.goto(output.as_uri())
-    return page
+    yield page
+    assert requested == [output.as_uri()], "the page must work without any other server"
 
 
 def test_filters_choose_visitors(map_page):
@@ -40,6 +38,8 @@ def test_filters_choose_visitors(map_page):
 
     expect(ips).to_have_text(["1.1.1.1", "1.145.63.44", "81.139.56.100"])
     expect(map_page.locator("#map-bots-hidden")).to_have_text("1")
+    ips.first.click()
+    expect(map_page.locator(".map-popup")).to_contain_text("/loft/cats/edit (1)")
 
     path.fill("/loft")
     expect(ips).to_have_text(["1.1.1.1"])

@@ -22,12 +22,12 @@ class MapView {
     }
 
     createMap() {
-        this.map = L.map('client-map', { worldCopyJump: true }).setView([20, 0], 2);
-        // OpenStreetMap's own tile server refuses pages opened from disk, which send no Referer.
-        L.maplibreGL({
-            style: 'https://tiles.openfreemap.org/styles/bright',
-            attributionControl: { customAttribution: 'OpenFreeMap &copy; OpenMapTiles, data from OpenStreetMap' },
-        }).addTo(this.map);
+        this.map = L.map('client-map', { minZoom: 1, maxZoom: 7 }).setView([20, 0], 2);
+        const countries = JSON.parse(document.getElementById('map-countries-data').textContent);
+        L.geoJSON(countries, {
+            attribution: 'Natural Earth',
+            style: { color: '#87A878', weight: 1, fillColor: '#FAF9F6', fillOpacity: 1 },
+        }).bindTooltip(country => this.esc(country.feature.properties.name), { sticky: true }).addTo(this.map);
         this.layer = L.layerGroup().addTo(this.map);
     }
 
@@ -124,7 +124,7 @@ class MapView {
         }
         const marker = this.markers.get(row.dataset.ip);
         if (marker) {
-            this.map.setView(marker.getLatLng(), 6);
+            this.map.setView(marker.getLatLng(), 6, { animate: false });
             marker.openPopup();
         }
     }

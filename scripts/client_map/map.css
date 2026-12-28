@@ -182,6 +182,9 @@ body {
     height: 100%;
     width: 100%;
     z-index: 1;
+    background: #cfe0e8;
+    font-family: inherit;
+    font-size: 0.75rem;
 }
 
 .map-list {
